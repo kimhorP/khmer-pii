@@ -50,5 +50,5 @@ flowchart LR
 
 - Python 3.12+ with `uv`, `ruff`, `pytest`.
 - `presidio-analyzer` for the recognizer interface and result types.
-- `regex` and a small lexicon data file for the recognizers.
+- Python's `re` module and a small lexicon data file for the recognizers.
 - A CLI that runs the fixtures and prints per-type recall and precision.
