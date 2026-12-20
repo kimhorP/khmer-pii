@@ -1,0 +1,15 @@
+# Common words that also appear as names; excluded from name matching.
+មាន
+មិន
+នាង
+តារា
+សែន
+សីហា
+មករា
+តុលា
+កង
+កែវ
+នៅ
+បាន
+បឹង
+ដឹង

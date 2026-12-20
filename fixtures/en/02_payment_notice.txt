@@ -1,0 +1,4 @@
+Payment notice for invoice INV-2026-0417
+Please transfer to bank account 9876543210 at ABA Bank.
+Reference phone 011 222 333.
+Contact billing@example.com.

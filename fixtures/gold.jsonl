@@ -1,0 +1,73 @@
+{"fixture": "km/01_contract.txt", "type": "PERSON", "start": 30, "end": 38, "value": "សុខ ដារា"}
+{"fixture": "km/01_contract.txt", "type": "KH_NATIONAL_ID", "start": 58, "end": 67, "value": "០២៣៤៥៦៧៨៩"}
+{"fixture": "km/01_contract.txt", "type": "PHONE_NUMBER", "start": 76, "end": 87, "value": "012 345 678"}
+{"fixture": "km/01_contract.txt", "type": "PERSON", "start": 99, "end": 108, "value": "ចន្ទ សុភា"}
+{"fixture": "km/01_contract.txt", "type": "PHONE_NUMBER", "start": 120, "end": 131, "value": "098 765 432"}
+{"fixture": "km/01_contract.txt", "type": "ADDRESS", "start": 142, "end": 179, "value": "ភូមិដឹងកុក សង្កាត់វត្តភ្នំ ខណ្ឌដូនពេញ"}
+{"fixture": "km/02_bank_notice.txt", "type": "PERSON", "start": 33, "end": 50, "value": "ម៉េង សុគន្ធ រិទ្ធ"}
+{"fixture": "km/02_bank_notice.txt", "type": "KH_BANK_ACCOUNT", "start": 60, "end": 72, "value": "០០១២៣៤៥៦៧៨៩០"}
+{"fixture": "km/02_bank_notice.txt", "type": "PHONE_NUMBER", "start": 110, "end": 125, "value": "+855 ១២ ៣៤៥ ៦៧៨"}
+{"fixture": "km/03_id_card.txt", "type": "KH_NATIONAL_ID", "start": 19, "end": 28, "value": "១២៣៤៥៦៧៨៩"}
+{"fixture": "km/03_id_card.txt", "type": "PERSON", "start": 35, "end": 46, "value": "ហេង វិចិត្រ"}
+{"fixture": "km/03_id_card.txt", "type": "ADDRESS", "start": 67, "end": 136, "value": "ផ្លូវលេខ ២៧១ ភូមិត្រពាំងថ្លឹង សង្កាត់បឹងកក់ ខណ្ឌទួលគោក រាជធានីភ្នំពេញ"}
+{"fixture": "km/04_transfer.txt", "type": "KH_BANK_ACCOUNT", "start": 28, "end": 36, "value": "00123456"}
+{"fixture": "km/04_transfer.txt", "type": "PHONE_NUMBER", "start": 46, "end": 57, "value": "011 222 333"}
+{"fixture": "km/04_transfer.txt", "type": "KH_NATIONAL_ID", "start": 63, "end": 72, "value": "០២៣៤៥៦៧៨៩"}
+{"fixture": "km/05_passport.txt", "type": "KH_PASSPORT", "start": 16, "end": 24, "value": "K1234567"}
+{"fixture": "km/05_passport.txt", "type": "PERSON", "start": 30, "end": 40, "value": "ពេជ្រ សុភា"}
+{"fixture": "km/05_passport.txt", "type": "EMAIL_ADDRESS", "start": 58, "end": 78, "value": "dara.sok@example.com"}
+{"fixture": "km/05_passport.txt", "type": "ADDRESS", "start": 90, "end": 101, "value": "ខេត្តសៀមរាប"}
+{"fixture": "km/06_inline_address.txt", "type": "ADDRESS", "start": 10, "end": 29, "value": "ភូមិចំរើន ឃុំព្រៃឈរ"}
+{"fixture": "km/06_inline_address.txt", "type": "ADDRESS", "start": 43, "end": 57, "value": "សង្កាត់ទឹកថ្លា"}
+{"fixture": "km/07_ambiguous_numbers.txt", "type": "KH_NATIONAL_ID", "start": 14, "end": 23, "value": "០២៣៤៥៦៧៨៩"}
+{"fixture": "km/07_ambiguous_numbers.txt", "type": "PHONE_NUMBER", "start": 35, "end": 46, "value": "០១២ ៣៤៥ ៦៧៨"}
+{"fixture": "km/07_ambiguous_numbers.txt", "type": "KH_BANK_ACCOUNT", "start": 59, "end": 73, "value": "៩៨៧៦៥៤៣២១០១២៣៤"}
+{"fixture": "km/08_employment_letter.txt", "type": "PERSON", "start": 19, "end": 28, "value": "ហង្ស សុខា"}
+{"fixture": "km/08_employment_letter.txt", "type": "PERSON", "start": 56, "end": 67, "value": "ស៊ី វិចិត្រ"}
+{"fixture": "km/09_comma_address.txt", "type": "ADDRESS", "start": 11, "end": 23, "value": "ភូមិព្រែកលៀប"}
+{"fixture": "km/09_comma_address.txt", "type": "ADDRESS", "start": 25, "end": 43, "value": "សង្កាត់ជ្រោយចង្វារ"}
+{"fixture": "km/09_comma_address.txt", "type": "ADDRESS", "start": 45, "end": 60, "value": "ខណ្ឌជ្រោយចង្វារ"}
+{"fixture": "km/09_comma_address.txt", "type": "PHONE_NUMBER", "start": 70, "end": 86, "value": "+855 96 765 4321"}
+{"fixture": "km/10_email_notice.txt", "type": "EMAIL_ADDRESS", "start": 12, "end": 34, "value": "support.kh@example.org"}
+{"fixture": "km/10_email_notice.txt", "type": "KH_NATIONAL_ID", "start": 55, "end": 65, "value": "០១២៣៤៥៦៧៨៩"}
+{"fixture": "km/10_email_notice.txt", "type": "PERSON", "start": 71, "end": 84, "value": "កែវ សីហារិទ្ធ"}
+{"fixture": "mixed/01_memo.txt", "type": "PERSON", "start": 15, "end": 23, "value": "សុខ ដារា"}
+{"fixture": "mixed/01_memo.txt", "type": "PERSON", "start": 25, "end": 33, "value": "Dara Sok"}
+{"fixture": "mixed/01_memo.txt", "type": "KH_NATIONAL_ID", "start": 46, "end": 55, "value": "០២៣៤៥៦៧៨៩"}
+{"fixture": "mixed/01_memo.txt", "type": "EMAIL_ADDRESS", "start": 64, "end": 84, "value": "dara.sok@example.com"}
+{"fixture": "mixed/01_memo.txt", "type": "PHONE_NUMBER", "start": 92, "end": 107, "value": "+855 12 345 678"}
+{"fixture": "mixed/02_invoice.txt", "type": "PERSON", "start": 38, "end": 47, "value": "ចន្ទ សុភា"}
+{"fixture": "mixed/02_invoice.txt", "type": "PERSON", "start": 66, "end": 76, "value": "Sokha Chan"}
+{"fixture": "mixed/02_invoice.txt", "type": "KH_BANK_ACCOUNT", "start": 86, "end": 98, "value": "001234567890"}
+{"fixture": "mixed/02_invoice.txt", "type": "KH_PASSPORT", "start": 109, "end": 117, "value": "P1234567"}
+{"fixture": "mixed/03_support_thread.txt", "type": "KH_BANK_ACCOUNT", "start": 31, "end": 41, "value": "9876543210"}
+{"fixture": "mixed/03_support_thread.txt", "type": "PERSON", "start": 47, "end": 58, "value": "ហេង វិចិត្រ"}
+{"fixture": "mixed/03_support_thread.txt", "type": "PHONE_NUMBER", "start": 71, "end": 82, "value": "០១១ ២២២ ៣៣៣"}
+{"fixture": "mixed/03_support_thread.txt", "type": "PERSON", "start": 92, "end": 103, "value": "Sophea Heng"}
+{"fixture": "mixed/03_support_thread.txt", "type": "EMAIL_ADDRESS", "start": 111, "end": 129, "value": "sophea@example.net"}
+{"fixture": "mixed/04_address_bilingual.txt", "type": "ADDRESS", "start": 19, "end": 74, "value": "ភូមិទួលពង្រ សង្កាត់ចោមចៅ ខណ្ឌពោធិ៍សែនជ័យ រាជធានីភ្នំពេញ"}
+{"fixture": "mixed/04_address_bilingual.txt", "type": "PERSON", "start": 91, "end": 102, "value": "Vichea Meng"}
+{"fixture": "mixed/04_address_bilingual.txt", "type": "PHONE_NUMBER", "start": 108, "end": 119, "value": "023 456 789"}
+{"fixture": "mixed/04_address_bilingual.txt", "type": "KH_NATIONAL_ID", "start": 133, "end": 142, "value": "023456789"}
+{"fixture": "mixed/05_contract_mixed.txt", "type": "PERSON", "start": 17, "end": 25, "value": "Sok Dara"}
+{"fixture": "mixed/05_contract_mixed.txt", "type": "PERSON", "start": 27, "end": 35, "value": "សុខ ដារា"}
+{"fixture": "mixed/05_contract_mixed.txt", "type": "KH_PASSPORT", "start": 47, "end": 55, "value": "K9876543"}
+{"fixture": "mixed/05_contract_mixed.txt", "type": "EMAIL_ADDRESS", "start": 66, "end": 85, "value": "sok.dara@example.kh"}
+{"fixture": "mixed/05_contract_mixed.txt", "type": "KH_BANK_ACCOUNT", "start": 92, "end": 104, "value": "112233445566"}
+{"fixture": "en/01_kyc_form.txt", "type": "KH_PASSPORT", "start": 44, "end": 52, "value": "P1234567"}
+{"fixture": "en/01_kyc_form.txt", "type": "KH_NATIONAL_ID", "start": 66, "end": 75, "value": "023456789"}
+{"fixture": "en/01_kyc_form.txt", "type": "KH_BANK_ACCOUNT", "start": 90, "end": 102, "value": "001234567890"}
+{"fixture": "en/01_kyc_form.txt", "type": "PHONE_NUMBER", "start": 110, "end": 125, "value": "+855 12 345 678"}
+{"fixture": "en/02_payment_notice.txt", "type": "KH_BANK_ACCOUNT", "start": 73, "end": 83, "value": "9876543210"}
+{"fixture": "en/02_payment_notice.txt", "type": "PHONE_NUMBER", "start": 113, "end": 124, "value": "011 222 333"}
+{"fixture": "en/02_payment_notice.txt", "type": "EMAIL_ADDRESS", "start": 134, "end": 153, "value": "billing@example.com"}
+{"fixture": "en/03_id_scan.txt", "type": "KH_NATIONAL_ID", "start": 33, "end": 43, "value": "0123456789"}
+{"fixture": "en/03_id_scan.txt", "type": "KH_PASSPORT", "start": 57, "end": 65, "value": "A7654321"}
+{"fixture": "en/03_id_scan.txt", "type": "ADDRESS", "start": 87, "end": 124, "value": "ភូមិដឹងកុក សង្កាត់វត្តភ្នំ ខណ្ឌដូនពេញ"}
+{"fixture": "en/04_bank_statement.txt", "type": "KH_BANK_ACCOUNT", "start": 57, "end": 69, "value": "112233445566"}
+{"fixture": "en/04_bank_statement.txt", "type": "PHONE_NUMBER", "start": 86, "end": 97, "value": "098 765 432"}
+{"fixture": "en/04_bank_statement.txt", "type": "KH_NATIONAL_ID", "start": 111, "end": 120, "value": "123456789"}
+{"fixture": "en/05_shipping.txt", "type": "PHONE_NUMBER", "start": 32, "end": 48, "value": "+855 96 765 4321"}
+{"fixture": "en/05_shipping.txt", "type": "KH_PASSPORT", "start": 59, "end": 67, "value": "B1234567"}
+{"fixture": "en/05_shipping.txt", "type": "KH_BANK_ACCOUNT", "start": 82, "end": 96, "value": "44556677889900"}
+{"fixture": "en/05_shipping.txt", "type": "EMAIL_ADDRESS", "start": 104, "end": 119, "value": "ops@example.org"}

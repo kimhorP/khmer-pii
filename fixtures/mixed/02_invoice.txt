@@ -1,0 +1,5 @@
+វិក្កយបត្រ Invoice #INV-2026-0417
+លោក ចន្ទ សុភា
+អតិថិជន Customer: Sokha Chan
+Account: 001234567890
+Passport: P1234567

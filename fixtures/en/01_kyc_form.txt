@@ -1,0 +1,5 @@
+Customer verification form
+Passport number: P1234567
+National ID: 023456789
+Bank account: 001234567890
+Phone: +855 12 345 678

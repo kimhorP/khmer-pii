@@ -1,0 +1,5 @@
+Shipping label
+Recipient phone: +855 96 765 4321
+Passport: B1234567
+Bank account: 44556677889900
+Email: ops@example.org

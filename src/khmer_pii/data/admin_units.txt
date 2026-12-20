@@ -1,0 +1,11 @@
+# Address keywords and canonical unit names, keyword<TAB>canonical.
+ផ្លូវលេខ	street_number
+ផ្លូវ	street
+ភូមិ	village
+ឃុំ	commune
+សង្កាត់	sangkat
+ស្រុក	district
+ខណ្ឌ	khan
+ក្រុង	municipality
+ខេត្ត	province
+រាជធានី	capital
