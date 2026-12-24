@@ -82,6 +82,13 @@ def build_analyzer(profile: str = "khmer", nlp_engine=None) -> AnalyzerEngine:
     return analyzer
 
 
+def build_bilingual_analyzer(english_analyzer=None):
+    """Return a ``BilingualAnalyzer`` wrapping a Khmer analyzer and an optional English one."""
+    from .bilingual import BilingualAnalyzer
+
+    return BilingualAnalyzer(english_analyzer=english_analyzer)
+
+
 def analyze(
     text: str,
     profile: str = "khmer",
@@ -96,9 +103,9 @@ def analyze(
         return []
 
     if profile == "bilingual":
-        from .bilingual import BilingualAnalyzer
-
-        return BilingualAnalyzer(english_analyzer=english_analyzer).analyze(text, entities=entities)
+        return build_bilingual_analyzer(english_analyzer=english_analyzer).analyze(
+            text, entities=entities
+        )
 
     analyzer = build_analyzer(profile)
     language = _LANGUAGE_BY_PROFILE[profile]

@@ -2,7 +2,7 @@
 
 Presidio-compatible recognizers for Khmer text: phone numbers, national IDs, bank accounts, passports, addresses, and a lexicon baseline for person names.
 
-**Status:** concept, not built yet. This README is a first pass and will be revised.
+**Status:** v1. The Khmer recognizer pack and eval CLI are implemented; APIs may change before 1.0.
 
 ## The problem
 

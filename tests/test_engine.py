@@ -1,7 +1,8 @@
 import pytest
 from presidio_analyzer import AnalyzerEngine, RecognizerRegistry
 
-from khmer_pii import analyze, build_analyzer, get_recognizers
+from khmer_pii import analyze, build_analyzer, build_bilingual_analyzer, get_recognizers
+from khmer_pii.bilingual import BilingualAnalyzer
 from khmer_pii.engine import BlankEnglishNlpEngine, KhmerNlpEngine
 from khmer_pii.recognizers import KhmerPhoneRecognizer
 
@@ -50,6 +51,12 @@ def test_get_recognizers_bilingual_raises_pointer():
 def test_build_analyzer_bilingual_raises_pointer():
     with pytest.raises(ValueError, match="build_bilingual_analyzer"):
         build_analyzer("bilingual")
+
+
+def test_build_bilingual_analyzer_returns_wrapper():
+    analyzer = build_bilingual_analyzer()
+    assert isinstance(analyzer, BilingualAnalyzer)
+    assert analyzer.english_analyzer is None
 
 
 def test_unknown_profile_raises_listing_profiles():
