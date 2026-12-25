@@ -291,13 +291,6 @@ Measured on the 25 synthetic fixtures with exact-match scoring:
 
 The fixtures were written alongside the recognizers, so these are in-sample behavior checks, not production accuracy. In the `khmer` profile, all 6 misses are `PERSON` (5 Latin-script names in mixed documents and 1 Khmer name outside the lexicon or stoplisted). In `english`, stock Presidio recognizers add false positives and claim some IDs and bank accounts. In `bilingual`, Latin-script names are recovered, with stock URL, organization, and location false positives remaining.
 
-Reports and notes:
-
-- [Evaluation notes and per-type tables](https://github.com/kimhorP/khmer-pii/blob/main/docs/eval/README.md)
-- [khmer report](https://github.com/kimhorP/khmer-pii/blob/main/docs/eval/khmer.json)
-- [english report](https://github.com/kimhorP/khmer-pii/blob/main/docs/eval/english.json)
-- [bilingual report](https://github.com/kimhorP/khmer-pii/blob/main/docs/eval/bilingual.json)
-
 ## Limitations
 
 - Detection is heuristic, not a trained Khmer NER model. Khmer person names rely on a lexicon and honorific rules, so names outside the lexicon or stoplisted are missed. The `khmer` profile misses all 6 `PERSON` spans in the in-sample evaluation.
