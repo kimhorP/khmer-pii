@@ -1,9 +1,11 @@
-"""Command line interface for detection and evaluation."""
+"""Command line interface for detection, redaction, demo, and evaluation."""
 
 from __future__ import annotations
 
 import argparse
+import errno
 import json
+import os
 import sys
 from collections.abc import Callable
 from pathlib import Path
@@ -12,9 +14,88 @@ import spacy
 from presidio_analyzer import AnalyzerEngine
 from presidio_analyzer.nlp_engine import SpacyNlpEngine
 
+from khmer_pii.demo import serve
+from khmer_pii.engine import MAX_TEXT_LENGTH
+from khmer_pii.redact import STYLES, build_operators, redact_results
+
 from .metrics import FixtureError, render_table, run_eval
 
 PROFILE_CHOICES = ("khmer", "english", "bilingual")
+
+
+def _read_utf8(path: Path) -> str:
+    return path.read_bytes().decode("utf-8")
+
+
+def _is_too_long_error(exc: Exception) -> bool:
+    message = str(exc)
+    return "exceeds maximum" in message or "[E088]" in message
+
+
+def _analysis_error(exc: Exception) -> str:
+    if _is_too_long_error(exc):
+        return f"text is too long for the analyzer (limit {MAX_TEXT_LENGTH} characters)"
+    return str(exc)
+
+
+def _silence_broken_pipe() -> None:
+    try:
+        devnull = os.open(os.devnull, os.O_WRONLY)
+        try:
+            os.dup2(devnull, sys.stdout.fileno())
+        finally:
+            os.close(devnull)
+    except (OSError, ValueError, AttributeError):
+        pass
+
+
+def _is_broken_pipe(exc: OSError) -> bool:
+    return isinstance(exc, BrokenPipeError) or exc.errno in (errno.EPIPE, errno.EINVAL)
+
+
+def _write_stdout(text: str) -> bool:
+    try:
+        encoding = (getattr(sys.stdout, "encoding", None) or "").lower().replace("_", "-")
+        if encoding in ("", "utf-8", "utf8"):
+            sys.stdout.write(text)
+            sys.stdout.flush()
+            return True
+        buffer = getattr(sys.stdout, "buffer", None)
+        if buffer is not None:
+            buffer.write(text.encode("utf-8"))
+            buffer.flush()
+            return True
+        sys.stdout.write(text)
+        sys.stdout.flush()
+        return True
+    except UnicodeEncodeError:
+        buffer = getattr(sys.stdout, "buffer", None)
+        if buffer is None:
+            return False
+        try:
+            buffer.write(text.encode("utf-8"))
+            buffer.flush()
+            return True
+        except OSError as exc:
+            if _is_broken_pipe(exc):
+                _silence_broken_pipe()
+                return False
+            raise
+    except OSError as exc:
+        if _is_broken_pipe(exc):
+            _silence_broken_pipe()
+            return False
+        raise
+
+
+def _port(value: str) -> int:
+    try:
+        port = int(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("port must be an integer") from exc
+    if not 0 <= port <= 65535:
+        raise argparse.ArgumentTypeError("port must be between 0 and 65535")
+    return port
 
 
 def _spacy_engine(model_name: str) -> SpacyNlpEngine:
@@ -73,20 +154,32 @@ def _build_runner(profile: str, spacy_model: str | None) -> Callable[[str], list
     return lambda text: bilingual.analyze(text)
 
 
+def _setup_error(exc: Exception) -> int:
+    print(f"error: model or profile setup failed: {exc}", file=sys.stderr)
+    return 2
+
+
 def _detect(args: argparse.Namespace) -> int:
     path = Path(args.path)
     try:
-        text = path.read_text(encoding="utf-8")
-    except OSError as exc:
+        text = _read_utf8(path)
+    except (OSError, UnicodeDecodeError) as exc:
         print(f"error: cannot read {path}: {exc}", file=sys.stderr)
         return 1
     try:
         runner = _build_runner(args.profile, args.spacy_model)
-    except RuntimeError as exc:
-        print(f"error: {exc}", file=sys.stderr)
-        return 2
+    except (RuntimeError, OSError, ImportError, ValueError) as exc:
+        return _setup_error(exc)
 
-    results = runner(text)
+    try:
+        results = runner(text)
+    except ValueError as exc:
+        print(f"error: {_analysis_error(exc)}", file=sys.stderr)
+        return 1
+    except Exception as exc:  # noqa: BLE001 - clean CLI error
+        print(f"error: analysis failed: {exc}", file=sys.stderr)
+        return 1
+    lines = []
     for result in results:
         metadata = result.recognition_metadata or {}
         language = metadata.get("language")
@@ -102,44 +195,94 @@ def _detect(args: argparse.Namespace) -> int:
             "language": language,
         }
         if args.json:
-            print(json.dumps(payload, ensure_ascii=False))
+            lines.append(json.dumps(payload, ensure_ascii=False))
         else:
-            print(
+            lines.append(
                 f"{payload['type']}\t{payload['start']}\t{payload['end']}\t"
                 f"{payload['score']:.2f}\t{payload['value']}"
             )
+    if lines:
+        _write_stdout("\n".join(lines) + "\n")
     return 0
+
+
+def _redact(args: argparse.Namespace) -> int:
+    path = Path(args.path)
+    try:
+        text = _read_utf8(path)
+    except (OSError, UnicodeDecodeError) as exc:
+        print(f"error: cannot read {path}: {exc}", file=sys.stderr)
+        return 1
+    try:
+        runner = _build_runner(args.profile, args.spacy_model)
+    except (RuntimeError, OSError, ImportError, ValueError) as exc:
+        return _setup_error(exc)
+
+    try:
+        operators = build_operators(args.style, placeholder=args.placeholder)
+        results = runner(text)
+        redacted = redact_results(text, results, operators)
+    except ValueError as exc:
+        print(f"error: {_analysis_error(exc)}", file=sys.stderr)
+        return 1
+    except Exception as exc:  # noqa: BLE001 - clean CLI error
+        print(f"error: redaction failed: {exc}", file=sys.stderr)
+        return 1
+
+    if args.out:
+        out_path = Path(args.out)
+        try:
+            out_path.parent.mkdir(parents=True, exist_ok=True)
+            out_path.write_bytes(redacted.text.encode("utf-8"))
+        except OSError as exc:
+            print(f"error: cannot write {out_path}: {exc}", file=sys.stderr)
+            return 1
+    else:
+        _write_stdout(redacted.text)
+    return 0
+
+
+def _demo(args: argparse.Namespace) -> int:
+    return serve(port=args.port, open_browser=not args.no_browser)
 
 
 def _eval(args: argparse.Namespace) -> int:
     try:
         runner = _build_runner(args.profile, args.spacy_model)
-    except RuntimeError as exc:
-        print(f"error: {exc}", file=sys.stderr)
-        return 2
+    except (RuntimeError, OSError, ImportError, ValueError) as exc:
+        return _setup_error(exc)
 
     try:
         report = run_eval(args.fixtures_dir, runner, profile=args.profile)
     except FixtureError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
+    except ValueError as exc:
+        print(f"error: {_analysis_error(exc)}", file=sys.stderr)
+        return 1
+    except Exception as exc:  # noqa: BLE001 - clean CLI error
+        print(f"error: evaluation failed: {exc}", file=sys.stderr)
+        return 1
 
-    print(render_table(report, profile=args.profile))
+    _write_stdout(render_table(report, profile=args.profile) + "\n")
 
     if args.out:
         out_path = Path(args.out)
-        out_path.parent.mkdir(parents=True, exist_ok=True)
-        out_path.write_text(
-            json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-        )
-        print(f"\nWrote {out_path}")
+        try:
+            out_path.parent.mkdir(parents=True, exist_ok=True)
+            payload = json.dumps(report, ensure_ascii=False, indent=2) + "\n"
+            out_path.write_bytes(payload.encode("utf-8"))
+        except OSError as exc:
+            print(f"error: cannot write {out_path}: {exc}", file=sys.stderr)
+            return 1
+        _write_stdout(f"\nWrote {out_path}\n")
     return 0
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="khmer-pii",
-        description="Khmer PII detection and evaluation.",
+        description="Khmer PII detection, redaction, demo, and evaluation.",
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
 
@@ -149,6 +292,28 @@ def build_parser() -> argparse.ArgumentParser:
     detect.add_argument("--spacy-model", default=None, help="English spaCy model name or path")
     detect.add_argument("--json", action="store_true", help="print one JSON object per result")
     detect.set_defaults(func=_detect)
+
+    redact_parser = subparsers.add_parser("redact", help="detect and redact PII in a text file")
+    redact_parser.add_argument("path", help="path to a UTF-8 text file")
+    redact_parser.add_argument("--profile", choices=PROFILE_CHOICES, default="khmer")
+    redact_parser.add_argument(
+        "--spacy-model", default=None, help="English spaCy model name or path"
+    )
+    redact_parser.add_argument("--style", choices=STYLES, default="placeholder")
+    redact_parser.add_argument(
+        "--placeholder",
+        default=None,
+        help="replacement text for every entity (default: <ENTITY_TYPE>)",
+    )
+    redact_parser.add_argument("--out", default=None, help="write redacted text to this path")
+    redact_parser.set_defaults(func=_redact)
+
+    demo = subparsers.add_parser("demo", help="start the local browser demo")
+    demo.add_argument(
+        "--port", type=_port, default=8000, help="port on 127.0.0.1 from 0 to 65535 (default: 8000)"
+    )
+    demo.add_argument("--no-browser", action="store_true", help="do not open a browser window")
+    demo.set_defaults(func=_demo)
 
     evaluate = subparsers.add_parser("eval", help="evaluate detection on a fixture set")
     evaluate.add_argument("fixtures_dir", help="directory containing fixtures and gold.jsonl")

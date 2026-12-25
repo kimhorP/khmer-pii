@@ -7,6 +7,8 @@ from presidio_analyzer.context_aware_enhancers import ContextAwareEnhancer
 from presidio_analyzer.nlp_engine import SpacyNlpEngine
 from spacy.language import Language
 
+MAX_TEXT_LENGTH = 5_000_000
+
 
 class KhmerBlankLanguage(Language):
     """Minimal spaCy language for Khmer: tokenizer only, no entities, no data files."""
@@ -23,8 +25,13 @@ class BlankNlpEngine(SpacyNlpEngine):
 
     def _build_nlp(self):
         if self.language == "km":
-            return KhmerBlankLanguage()
-        return spacy.blank(self.language)
+            nlp = KhmerBlankLanguage()
+        else:
+            nlp = spacy.blank(self.language)
+        # Blank tokenizer pipelines have no parser or NER models, so a higher
+        # length cap is safe and avoids spaCy's 1M character limit.
+        nlp.max_length = MAX_TEXT_LENGTH
+        return nlp
 
     def load(self) -> None:
         self.nlp = {self.language: self._build_nlp()}

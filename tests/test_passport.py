@@ -19,12 +19,20 @@ def test_passport_without_context():
     assert results[0].recognition_metadata["context_hit"] is False
 
 
-def test_passport_pattern_is_case_and_length_strict():
+def test_passport_pattern_is_case_insensitive_and_length_strict():
     recognizer = KhmerPassportRecognizer()
-    assert recognizer.analyze("k1234567", []) == []
+    lower = recognizer.analyze("k1234567", [])
+    assert len(lower) == 1
+    assert lower[0].start == 0
+    assert lower[0].end == 8
+    assert lower[0].recognition_metadata["normalized_value"] == "k1234567"
+    mixed = recognizer.analyze("Passport p1234567", [])
+    assert len(mixed) == 1
+    assert mixed[0].recognition_metadata["context_hit"] is True
     assert recognizer.analyze("K123456", []) == []
     assert recognizer.analyze("K12345678", []) == []
     assert recognizer.analyze("1K1234567", []) == []
+    assert recognizer.analyze("KK1234567", []) == []
 
 
 def test_passport_pattern_configurable():

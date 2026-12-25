@@ -9,7 +9,10 @@ DEFAULT_POSITIVE_CONTEXT = (
 
 
 def build_passport_pattern(letter_count: int = 1, digit_count: int = 7) -> str:
-    return rf"(?<![A-Za-z0-9])(?P<v>[A-Z]{{{letter_count}}}\d{{{digit_count}}})(?![A-Za-z0-9])"
+    return (
+        rf"(?<![A-Za-z0-9])(?P<v>[A-Za-z]{{{letter_count}}}\d{{{digit_count}}})"
+        r"(?![A-Za-z0-9])"
+    )
 
 
 class KhmerPassportRecognizer(KhmerRegexRecognizer):

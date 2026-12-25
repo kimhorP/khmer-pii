@@ -6,9 +6,13 @@ through normalization: every replacement is one code point for one code point.
 
 from __future__ import annotations
 
+import copy
+import heapq
 import re
 from collections.abc import Iterable
+from functools import lru_cache
 from importlib import resources
+from typing import NamedTuple
 
 from presidio_analyzer import AnalysisExplanation, EntityRecognizer, RecognizerResult
 
@@ -18,10 +22,187 @@ _DIGIT_MAP["\u200b"] = " "  # zero-width space
 _DIGIT_MAP["\u2060"] = " "  # word joiner
 _TRANSLATION = str.maketrans(_DIGIT_MAP)
 
+_PLAIN_GROUP_RE = re.compile(r"[0-9]+")
+_PAREN_GROUP_RE = re.compile(r"\(\s*\+?[0-9]+\s*\)|\+?[0-9]+")
+_TWO_DIGIT_RE = re.compile(r"[0-9]{2}")
+_GROUP_PUNCTUATION = {".", "/", "-"}
+_CACHE_TEXT_LIMIT = 50_000
+
+
+class DigitGroup(NamedTuple):
+    """One numeric group token in normalized text with its original offsets."""
+
+    start: int
+    end: int
+    digits: str
+    length: int
+    paren: bool = False
+    plus: bool = False
+
 
 def normalize_text(text: str) -> str:
     """Return a same-length copy of ``text`` with Khmer digits and joiners normalized."""
     return text.translate(_TRANSLATION)
+
+
+def has_two_digit_run(normalized_text: str) -> bool:
+    return _TWO_DIGIT_RE.search(normalized_text) is not None
+
+
+def raw_file_extension_after(normalized_text: str, end: int) -> bool:
+    suffix = normalized_text[end:]
+    return bool(re.match(r"^\.[A-Za-z]", suffix))
+
+
+def _tokenize_uncached(normalized_text: str, use_parens: bool) -> tuple[DigitGroup, ...]:
+    pattern = _PAREN_GROUP_RE if use_parens else _PLAIN_GROUP_RE
+    groups: list[DigitGroup] = []
+    text_len = len(normalized_text)
+    for match in pattern.finditer(normalized_text):
+        start, end = match.span()
+        if start > 0:
+            previous = normalized_text[start - 1]
+            if previous.isascii() and previous.isalnum():
+                continue
+        token = match.group(0)
+        first = token[0]
+        if end < text_len:
+            following = normalized_text[end]
+            if first == "(":
+                if following.isascii() and following.isalpha():
+                    continue
+            elif following.isascii() and following.isalnum():
+                continue
+        if first == "(":
+            inner = token[1:-1].strip()
+            if inner.startswith("+"):
+                digits = inner[1:]
+                groups.append(DigitGroup(start, end, digits, len(digits), True, True))
+            else:
+                groups.append(DigitGroup(start, end, inner, len(inner), True, False))
+            continue
+        if first == "+":
+            digits = token[1:]
+            groups.append(DigitGroup(start, end, digits, len(digits), False, True))
+        else:
+            groups.append(DigitGroup(start, end, token, len(token), False, False))
+    return tuple(groups)
+
+
+@lru_cache(maxsize=4)
+def _tokenize_small_cached(normalized_text: str, use_parens: bool) -> tuple[DigitGroup, ...]:
+    return _tokenize_uncached(normalized_text, use_parens)
+
+
+def _tokenize_cached(normalized_text: str, use_parens: bool) -> tuple[DigitGroup, ...]:
+    if len(normalized_text) <= _CACHE_TEXT_LIMIT:
+        return _tokenize_small_cached(normalized_text, use_parens)
+    return _tokenize_uncached(normalized_text, use_parens)
+
+
+_tokenize_cached.cache_info = _tokenize_small_cached.cache_info
+_tokenize_cached.cache_clear = _tokenize_small_cached.cache_clear
+_tokenize_cached.cache_parameters = _tokenize_small_cached.cache_parameters
+
+
+def tokenize_digit_groups(normalized_text: str, *, allow_parens: bool = False) -> list[DigitGroup]:
+    """Find digit-group tokens bounded away from ASCII letters and digits."""
+    use_parens = allow_parens and ("(" in normalized_text or "+" in normalized_text)
+    return list(_tokenize_cached(normalized_text, use_parens))
+
+
+def separator_kind(text: str, left: DigitGroup, right: DigitGroup) -> str | None:
+    """Classify the separator between adjacent digit groups, or None if invalid."""
+    separator = text[left.end : right.start]
+    if separator == "":
+        return "paren" if left.paren else None
+    if separator == " " or (separator and not separator.strip(" \t\xa0")):
+        return "space"
+    if separator in _GROUP_PUNCTUATION:
+        return separator
+    return None
+
+
+def is_whitespace_separator(text: str, left: DigitGroup, right: DigitGroup) -> bool:
+    return separator_kind(text, left, right) == "space"
+
+
+def group_digit_fields(normalized_text: str, groups: list[DigitGroup]) -> list[list[DigitGroup]]:
+    """Split digit groups into fields connected by valid grouping separators."""
+    fields: list[list[DigitGroup]] = []
+    current: list[DigitGroup] = []
+    for group in groups:
+        if current and separator_kind(normalized_text, current[-1], group) is not None:
+            current.append(group)
+        else:
+            if current:
+                fields.append(current)
+            current = [group]
+    if current:
+        fields.append(current)
+    return fields
+
+
+def _fields_uncached(normalized_text: str, use_parens: bool) -> tuple[tuple[DigitGroup, ...], ...]:
+    groups = _tokenize_uncached(normalized_text, use_parens)
+    return tuple(tuple(field) for field in group_digit_fields(normalized_text, list(groups)))
+
+
+@lru_cache(maxsize=4)
+def _digit_group_fields_small_cached(
+    normalized_text: str, use_parens: bool
+) -> tuple[tuple[DigitGroup, ...], ...]:
+    return _fields_uncached(normalized_text, use_parens)
+
+
+def _digit_group_fields_cached(
+    normalized_text: str, use_parens: bool
+) -> tuple[tuple[DigitGroup, ...], ...]:
+    if len(normalized_text) <= _CACHE_TEXT_LIMIT:
+        return _digit_group_fields_small_cached(normalized_text, use_parens)
+    return _fields_uncached(normalized_text, use_parens)
+
+
+_digit_group_fields_cached.cache_info = _digit_group_fields_small_cached.cache_info
+_digit_group_fields_cached.cache_clear = _digit_group_fields_small_cached.cache_clear
+_digit_group_fields_cached.cache_parameters = _digit_group_fields_small_cached.cache_parameters
+
+
+def digit_group_fields(
+    normalized_text: str, *, allow_parens: bool = False
+) -> tuple[tuple[DigitGroup, ...], ...]:
+    use_parens = allow_parens and ("(" in normalized_text or "+" in normalized_text)
+    return _digit_group_fields_cached(normalized_text, use_parens)
+
+
+def raw_digit_after(normalized_text: str, end: int) -> bool:
+    """Return True when an untokenized digit run starts after horizontal whitespace."""
+    suffix = normalized_text[end:]
+    stripped = suffix.lstrip(" \t\xa0")
+    return bool(stripped) and stripped[0] in "0123456789"
+
+
+def looks_like_date_groups(groups: list[DigitGroup]) -> bool:
+    """Return True for common three-part date layouts such as 31/01/2026."""
+    if len(groups) != 3:
+        return False
+    first, second, third = (group.digits for group in groups)
+    if len(third) == 4 and third[:2] in ("19", "20"):
+        return len(first) <= 3 and len(second) <= 2
+    if len(first) == 4 and first[:2] in ("19", "20"):
+        return len(second) <= 2 and len(third) <= 2
+    return False
+
+
+def contains_date_like_groups(groups: list[DigitGroup]) -> bool:
+    """Return True if any consecutive three groups form a date layout."""
+    return any(
+        looks_like_date_groups(groups[index : index + 3]) for index in range(len(groups) - 2)
+    )
+
+
+def is_year_digits(digits: str) -> bool:
+    return len(digits) == 4 and digits[:2] in ("19", "20")
 
 
 def load_data_lines(filename: str) -> list[str]:
@@ -259,18 +440,8 @@ class KhmerRegexRecognizer(KhmerBaseRecognizer):
         return results
 
 
-def resolve_overlaps(results: list[RecognizerResult]) -> list[RecognizerResult]:
-    """Apply the pack's overlap rules and return results sorted by start offset.
-
-    Rules:
-    1. Exact duplicate spans keep the highest score and record competing types.
-    2. Same-type partial overlaps keep the higher score (longer span on ties).
-    3. Different-type partial overlaps keep both and add an ``overlaps`` note.
-    """
-    if not results:
-        return []
-
-    # Step 1: deduplicate exact spans.
+def _dedupe_exact(results: list[RecognizerResult]) -> list[RecognizerResult]:
+    """Keep one result per exact span and record losing types as competing."""
     by_span: dict[tuple[int, int], list[RecognizerResult]] = {}
     for result in results:
         by_span.setdefault((result.start, result.end), []).append(result)
@@ -280,7 +451,7 @@ def resolve_overlaps(results: list[RecognizerResult]) -> list[RecognizerResult]:
         if len(group) == 1:
             deduped.append(group[0])
             continue
-        ordered = sorted(group, key=lambda item: (-item.score, item.entity_type))
+        ordered = sorted(group, key=lambda item: (-float(item.score), item.entity_type))
         winner = ordered[0]
         losing_types = sorted(
             {item.entity_type for item in ordered[1:] if item.entity_type != winner.entity_type}
@@ -294,55 +465,138 @@ def resolve_overlaps(results: list[RecognizerResult]) -> list[RecognizerResult]:
             metadata["competing_types"] = competing
             winner.recognition_metadata = metadata
         deduped.append(winner)
+    return deduped
 
-    # Step 2/3: resolve partial overlaps in start order.
-    kept: list[RecognizerResult] = []
-    for candidate in sorted(deduped, key=lambda item: (item.start, -item.score, item.end)):
-        overlapping_same = [
-            item
-            for item in kept
-            if item.entity_type == candidate.entity_type
-            and item.start < candidate.end
-            and candidate.start < item.end
-        ]
-        if overlapping_same:
-            existing = max(overlapping_same, key=lambda item: (item.score, item.end - item.start))
-            candidate_wins = candidate.score > existing.score or (
-                candidate.score == existing.score
-                and (candidate.end - candidate.start) > (existing.end - existing.start)
-            )
-            if not candidate_wins:
+
+def _prefer_same_type(candidate: RecognizerResult, current: RecognizerResult) -> bool:
+    candidate_score = float(candidate.score)
+    current_score = float(current.score)
+    if candidate_score != current_score:
+        return candidate_score > current_score
+    candidate_length = candidate.end - candidate.start
+    current_length = current.end - current.start
+    if candidate_length != current_length:
+        return candidate_length > current_length
+    return candidate.start < current.start
+
+
+def _merge_same_type(results: list[RecognizerResult]) -> list[RecognizerResult]:
+    """Merge overlapping same-type spans into union spans.
+
+    The union keeps the highest-scoring contributor's metadata. Ties prefer the
+    longer original span and then the earlier start. Competing types from every
+    contributor are preserved, and span-specific metadata is cleared when it no
+    longer describes the union span.
+    """
+    by_type: dict[str, list[RecognizerResult]] = {}
+    for result in results:
+        by_type.setdefault(result.entity_type, []).append(result)
+
+    merged: list[RecognizerResult] = []
+    for group in by_type.values():
+        ordered = sorted(group, key=lambda item: (item.start, item.end, -float(item.score)))
+        index = 0
+        while index < len(ordered):
+            first = ordered[index]
+            union_start = first.start
+            union_end = first.end
+            best = first
+            contributors = [first]
+            index += 1
+            while index < len(ordered) and ordered[index].start < union_end:
+                current = ordered[index]
+                contributors.append(current)
+                union_end = max(union_end, current.end)
+                if _prefer_same_type(current, best):
+                    best = current
+                index += 1
+
+            competing = set()
+            for contributor in contributors:
+                metadata = contributor.recognition_metadata or {}
+                for entity_type in metadata.get("competing_types", []) or []:
+                    if entity_type != best.entity_type:
+                        competing.add(entity_type)
+
+            span_changed = best.start != union_start or best.end != union_end
+            base_metadata = best.recognition_metadata or {}
+            existing_competing = set(base_metadata.get("competing_types", []) or [])
+            metadata_changed = competing != existing_competing
+            if not span_changed and not metadata_changed:
+                merged.append(best)
                 continue
-            kept = [item for item in kept if item is not existing]
 
-        different_overlaps = [
-            item
-            for item in kept
-            if item.entity_type != candidate.entity_type
-            and item.start < candidate.end
-            and candidate.start < item.end
-        ]
-        if different_overlaps:
-            candidate_meta = dict(candidate.recognition_metadata or {})
-            candidate_notes = list(candidate_meta.get("overlaps", []))
-            for other in different_overlaps:
-                other_meta = dict(other.recognition_metadata or {})
-                other_notes = list(other_meta.get("overlaps", []))
-                other_notes.append(
-                    {
-                        "type": candidate.entity_type,
-                        "start": candidate.start,
-                        "end": candidate.end,
-                    }
-                )
-                other_meta["overlaps"] = other_notes
-                other.recognition_metadata = other_meta
-                candidate_notes.append(
-                    {"type": other.entity_type, "start": other.start, "end": other.end}
-                )
-            candidate_meta["overlaps"] = candidate_notes
-            candidate.recognition_metadata = candidate_meta
-        kept.append(candidate)
+            item = copy.copy(best)
+            item.start = union_start
+            item.end = union_end
+            metadata = dict(base_metadata)
+            if competing:
+                metadata["competing_types"] = sorted(competing)
+            else:
+                metadata.pop("competing_types", None)
+            if span_changed:
+                metadata.pop("matched_text", None)
+                metadata.pop("normalized_value", None)
+            item.recognition_metadata = metadata
+            merged.append(item)
+    return merged
 
-    kept.sort(key=lambda item: (item.start, item.end, -item.score))
-    return kept
+
+def _append_overlap(result: RecognizerResult, other: RecognizerResult) -> None:
+    note = {"type": other.entity_type, "start": other.start, "end": other.end}
+    metadata = dict(result.recognition_metadata or {})
+    notes = list(metadata.get("overlaps", []))
+    if note not in notes:
+        notes.append(note)
+    metadata["overlaps"] = notes
+    result.recognition_metadata = metadata
+
+
+def _annotate_different_type_overlaps(results: list[RecognizerResult]) -> list[RecognizerResult]:
+    """Add overlap notes between different-type intersecting spans in near-linear time."""
+    ordered = sorted(
+        results,
+        key=lambda item: (item.start, item.end, -float(item.score), item.entity_type),
+    )
+    active: list[tuple[int, int, RecognizerResult]] = []
+    counter = 0
+    for current in ordered:
+        while active and active[0][0] <= current.start:
+            heapq.heappop(active)
+        if active:
+            overlapping = sorted(
+                active,
+                key=lambda entry: (
+                    entry[2].start,
+                    entry[2].end,
+                    -float(entry[2].score),
+                    entry[2].entity_type,
+                ),
+            )
+            for _, _, other in overlapping:
+                if other.entity_type == current.entity_type:
+                    continue
+                _append_overlap(other, current)
+                _append_overlap(current, other)
+        heapq.heappush(active, (current.end, counter, current))
+        counter += 1
+    return ordered
+
+
+def resolve_overlaps(results: list[RecognizerResult]) -> list[RecognizerResult]:
+    """Apply the pack's overlap rules and return results sorted by start offset.
+
+    Rules:
+    1. Exact duplicate spans keep the highest score and record competing types.
+    2. Same-type overlapping spans merge into a union span, keeping the highest
+       score and that contributor's metadata on ties.
+    3. Different-type overlaps keep both spans and add ``overlaps`` notes.
+    """
+    if not results:
+        return []
+    deduped = _dedupe_exact(list(results))
+    merged = _merge_same_type(deduped)
+    deduped = _dedupe_exact(merged)
+    annotated = _annotate_different_type_overlaps(deduped)
+    annotated.sort(key=lambda item: (item.start, item.end, -float(item.score), item.entity_type))
+    return annotated

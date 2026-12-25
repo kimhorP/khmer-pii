@@ -1,0 +1,646 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>khmer-pii redaction demo</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f2f5f5;
+    --surface: #fbfcfc;
+    --surface-2: #edf2f1;
+    --text: #111817;
+    --muted: #52605d;
+    --border: #d3dddb;
+    --accent: #0f766e;
+    --accent-hover: #0b5f59;
+    --accent-text: #f7fbfa;
+    --danger: #a51d12;
+    --danger-bg: #fef3f2;
+    --danger-border: #f4c7c2;
+    --warning: #6b4500;
+    --warning-bg: #fef7e6;
+    --warning-border: #f0d08a;
+    --radius: 12px;
+    --shadow: 0 1px 2px rgba(17, 24, 23, 0.06), 0 16px 40px rgba(17, 24, 23, 0.06);
+    --font: "Segoe UI", system-ui, -apple-system, "Noto Sans", "Khmer OS System", sans-serif;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0c1211;
+      --surface: #121a18;
+      --surface-2: #1a2523;
+      --text: #e7efed;
+      --muted: #a2b3af;
+      --border: #283632;
+      --accent: #5eead4;
+      --accent-hover: #99f6e4;
+      --accent-text: #04211d;
+      --danger: #fda29b;
+      --danger-bg: #2a1412;
+      --danger-border: #5a2420;
+      --warning: #f3d9a4;
+      --warning-bg: #2a2210;
+      --warning-border: #5c4a22;
+      --shadow: 0 1px 2px rgba(0, 0, 0, 0.35), 0 16px 40px rgba(0, 0, 0, 0.28);
+    }
+  }
+
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+  }
+
+  [hidden] {
+    display: none !important;
+  }
+
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100dvh;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font);
+    line-height: 1.5;
+  }
+
+  .page {
+    width: min(1180px, 100%);
+    margin: 0 auto;
+    padding: 3rem 1.25rem 4rem;
+  }
+
+  .masthead {
+    max-width: 720px;
+    margin-bottom: 2rem;
+  }
+
+  .wordmark {
+    margin: 0 0 0.75rem;
+    font-family: var(--mono);
+    font-size: 0.85rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    color: var(--accent);
+  }
+
+  h1 {
+    margin: 0;
+    font-size: clamp(1.85rem, 3.4vw, 2.6rem);
+    line-height: 1.1;
+    letter-spacing: -0.03em;
+    font-weight: 700;
+  }
+
+  .lede {
+    margin: 0.85rem 0 0;
+    max-width: 62ch;
+    color: var(--muted);
+    font-size: 1rem;
+  }
+
+  .workspace {
+    display: grid;
+    grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+    gap: 1.25rem;
+    align-items: start;
+  }
+
+  .panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 1.25rem;
+    box-shadow: var(--shadow);
+  }
+
+  .panel h2 {
+    margin: 0;
+    font-size: 0.95rem;
+    font-weight: 700;
+    letter-spacing: 0.01em;
+  }
+
+  .panel-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    margin-bottom: 0.75rem;
+  }
+
+  .input-panel h2 {
+    margin-bottom: 0.9rem;
+  }
+
+  .field {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    margin-bottom: 0.95rem;
+  }
+
+  label {
+    font-size: 0.88rem;
+    font-weight: 600;
+  }
+
+  textarea,
+  input[type="text"],
+  select {
+    width: 100%;
+    min-width: 0;
+    padding: 0.7rem 0.8rem;
+    background: var(--surface-2);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    font: inherit;
+    line-height: 1.5;
+  }
+
+  textarea {
+    resize: vertical;
+  }
+
+  #input-text {
+    min-height: 12rem;
+  }
+
+  .output {
+    min-height: 10rem;
+    font-family: var(--mono);
+    font-size: 0.92rem;
+  }
+
+  textarea::placeholder,
+  input::placeholder {
+    color: var(--muted);
+    opacity: 1;
+  }
+
+  textarea:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  .button:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+    border-color: var(--accent);
+  }
+
+  .helper {
+    margin: 0;
+    font-size: 0.8rem;
+    color: var(--muted);
+  }
+
+  .controls {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.85rem;
+  }
+
+  .error {
+    margin: 0 0 0.9rem;
+    padding: 0.65rem 0.8rem;
+    border: 1px solid var(--danger-border);
+    border-radius: var(--radius);
+    background: var(--danger-bg);
+    color: var(--danger);
+    font-size: 0.9rem;
+  }
+
+  .warning {
+    margin: 0 0 0.9rem;
+    padding: 0.65rem 0.8rem;
+    border: 1px solid var(--warning-border);
+    border-radius: var(--radius);
+    background: var(--warning-bg);
+    color: var(--warning);
+    font-size: 0.88rem;
+  }
+
+  .actions {
+    display: flex;
+    align-items: center;
+    gap: 0.85rem;
+  }
+
+  .button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 2.6rem;
+    padding: 0.55rem 1.1rem;
+    border-radius: var(--radius);
+    border: 1px solid transparent;
+    font: inherit;
+    font-weight: 650;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
+  }
+
+  .button:active:not(:disabled) {
+    transform: translateY(1px);
+  }
+
+  .button:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+  }
+
+  .primary {
+    background: var(--accent);
+    color: var(--accent-text);
+  }
+
+  .primary:hover:not(:disabled) {
+    background: var(--accent-hover);
+  }
+
+  .secondary {
+    background: var(--surface-2);
+    color: var(--text);
+    border-color: var(--border);
+    padding: 0.4rem 0.85rem;
+    min-height: 2.25rem;
+    font-size: 0.85rem;
+  }
+
+  .secondary:hover:not(:disabled) {
+    border-color: var(--accent);
+  }
+
+  .status {
+    color: var(--muted);
+    font-size: 0.85rem;
+  }
+
+  .result-panel[aria-busy="true"] .output {
+    opacity: 0.65;
+  }
+
+  .detections {
+    margin-top: 1.35rem;
+    padding-top: 1.1rem;
+    border-top: 1px solid var(--border);
+  }
+
+  .count {
+    color: var(--muted);
+    font-size: 0.8rem;
+    font-family: var(--mono);
+  }
+
+  .empty {
+    margin: 0;
+    color: var(--muted);
+    font-size: 0.9rem;
+  }
+
+  .detection-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 0.55rem;
+    max-height: 18rem;
+    overflow-y: auto;
+  }
+
+  .detection-list li {
+    display: grid;
+    gap: 0.3rem;
+    padding: 0.65rem 0.75rem;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+  }
+
+  .detection-top {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.75rem;
+  }
+
+  .entity-type {
+    font-family: var(--mono);
+    font-size: 0.75rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    color: var(--accent);
+  }
+
+  .score {
+    font-family: var(--mono);
+    font-size: 0.78rem;
+    color: var(--muted);
+  }
+
+  .detection-value {
+    font-family: var(--mono);
+    font-size: 0.9rem;
+    overflow-wrap: anywhere;
+  }
+
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  @media (max-width: 860px) {
+    .workspace {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  @media (max-width: 520px) {
+    .page {
+      padding: 2rem 0.9rem 3rem;
+    }
+
+    .panel {
+      padding: 1rem;
+    }
+
+    .controls {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .button {
+      transition: none;
+    }
+  }
+</style>
+</head>
+<body>
+<main class="page">
+  <header class="masthead">
+    <p class="wordmark">khmer-pii</p>
+    <h1>Redact Khmer PII locally</h1>
+    <p class="lede">Paste text to find and replace phone numbers, IDs, bank accounts, passports, addresses, and Khmer-script names. Requests stay on 127.0.0.1 and are not logged or stored.</p>
+  </header>
+
+  <div class="workspace">
+    <section class="panel input-panel" aria-labelledby="input-heading">
+      <h2 id="input-heading">Text</h2>
+      <form id="redact-form" novalidate>
+        <div class="field">
+          <label for="input-text">Text to redact</label>
+          <textarea id="input-text" name="text" rows="8" placeholder="Paste Khmer or English text here..." spellcheck="false" required></textarea>
+        </div>
+
+        <div class="controls">
+          <div class="field">
+            <label for="profile">Profile</label>
+            <select id="profile" name="profile">
+              <option value="khmer" selected>Khmer</option>
+              <option value="english">English</option>
+              <option value="bilingual">Bilingual</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="style">Style</label>
+            <select id="style" name="style">
+              <option value="placeholder" selected>Placeholder</option>
+              <option value="redact">Remove</option>
+              <option value="mask">Mask with *</option>
+            </select>
+          </div>
+        </div>
+
+        <p id="profile-warning" class="warning" role="status" hidden>English and bilingual profiles use a blank spaCy engine in this demo. Latin-script person names need the optional spaCy model.</p>
+
+        <div class="field" id="placeholder-field">
+          <label for="placeholder">Placeholder</label>
+          <input id="placeholder" name="placeholder" type="text" placeholder="[PII]" autocomplete="off">
+          <p class="helper">Leave blank to use &lt;ENTITY_TYPE&gt;.</p>
+        </div>
+
+        <p id="error" class="error" role="alert" hidden></p>
+
+        <div class="actions">
+          <button id="redact-button" class="button primary" type="submit">Redact</button>
+          <span id="status" class="status" role="status" aria-live="polite"></span>
+        </div>
+      </form>
+    </section>
+
+    <section class="panel result-panel" aria-labelledby="result-heading">
+      <div class="panel-head">
+        <h2 id="result-heading">Redacted text</h2>
+        <button id="copy-button" class="button secondary" type="button" disabled>Copy</button>
+      </div>
+      <label class="sr-only" for="output-text">Redacted text</label>
+      <textarea id="output-text" class="output" rows="6" readonly placeholder="Redacted text will appear here."></textarea>
+
+      <div class="detections">
+        <div class="panel-head">
+          <h2 id="detection-heading">Detections</h2>
+          <span id="detection-count" class="count"></span>
+        </div>
+        <p id="detection-empty" class="empty">Run a redaction to see what was detected.</p>
+        <ul id="detection-list" class="detection-list" aria-labelledby="detection-heading"></ul>
+      </div>
+    </section>
+  </div>
+</main>
+
+<script>
+(function () {
+  "use strict";
+
+  var form = document.getElementById("redact-form");
+  var inputText = document.getElementById("input-text");
+  var profile = document.getElementById("profile");
+  var style = document.getElementById("style");
+  var placeholderField = document.getElementById("placeholder-field");
+  var profileWarning = document.getElementById("profile-warning");
+  var placeholder = document.getElementById("placeholder");
+  var redactButton = document.getElementById("redact-button");
+  var copyButton = document.getElementById("copy-button");
+  var outputText = document.getElementById("output-text");
+  var errorBox = document.getElementById("error");
+  var status = document.getElementById("status");
+  var resultPanel = document.querySelector(".result-panel");
+  var detectionList = document.getElementById("detection-list");
+  var detectionEmpty = document.getElementById("detection-empty");
+  var detectionCount = document.getElementById("detection-count");
+
+  function syncPlaceholderVisibility() {
+    placeholderField.hidden = style.value !== "placeholder";
+  }
+
+  function syncProfileWarning() {
+    profileWarning.hidden = profile.value === "khmer";
+  }
+
+  function showError(message) {
+    errorBox.textContent = message;
+    errorBox.hidden = false;
+  }
+
+  function clearError() {
+    errorBox.textContent = "";
+    errorBox.hidden = true;
+  }
+
+  function clearDetectionList() {
+    while (detectionList.firstChild) {
+      detectionList.removeChild(detectionList.firstChild);
+    }
+  }
+
+  function renderDetections(items) {
+    clearDetectionList();
+    if (!items.length) {
+      detectionCount.textContent = "";
+      detectionEmpty.textContent = "No PII detected.";
+      detectionEmpty.hidden = false;
+      return;
+    }
+
+    detectionEmpty.hidden = true;
+    detectionCount.textContent = items.length === 1 ? "1 item" : items.length + " items";
+
+    items.forEach(function (item) {
+      var row = document.createElement("li");
+      var top = document.createElement("div");
+      top.className = "detection-top";
+
+      var type = document.createElement("span");
+      type.className = "entity-type";
+      type.textContent = String(item.type);
+
+      var score = document.createElement("span");
+      score.className = "score";
+      score.textContent = Number(item.score).toFixed(2);
+
+      top.appendChild(type);
+      top.appendChild(score);
+
+      var value = document.createElement("div");
+      value.className = "detection-value";
+      value.textContent = String(item.value);
+
+      row.appendChild(top);
+      row.appendChild(value);
+      detectionList.appendChild(row);
+    });
+  }
+
+  style.addEventListener("change", syncPlaceholderVisibility);
+  syncPlaceholderVisibility();
+  profile.addEventListener("change", syncProfileWarning);
+  syncProfileWarning();
+
+  form.addEventListener("submit", async function (event) {
+    event.preventDefault();
+    clearError();
+
+    var text = inputText.value;
+    if (!text.trim()) {
+      showError("Enter some text to redact.");
+      inputText.focus();
+      return;
+    }
+
+    var body = {
+      text: text,
+      profile: profile.value,
+      style: style.value
+    };
+    if (style.value === "placeholder" && placeholder.value.trim() !== "") {
+      body.placeholder = placeholder.value;
+    }
+
+    redactButton.disabled = true;
+    redactButton.textContent = "Redacting...";
+    status.textContent = "Working...";
+    resultPanel.setAttribute("aria-busy", "true");
+
+    try {
+      var response = await fetch("/api/redact", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body)
+      });
+
+      var data = null;
+      try {
+        data = await response.json();
+      } catch (parseError) {
+        data = null;
+      }
+
+      if (!response.ok) {
+        var failure = data && data.error ? data.error : "Request failed with status " + response.status + ".";
+        throw new Error(failure);
+      }
+      if (!data || typeof data.text !== "string") {
+        throw new Error("The server returned an unexpected response.");
+      }
+
+      outputText.value = data.text;
+      copyButton.disabled = data.text.length === 0;
+      renderDetections(Array.isArray(data.items) ? data.items : []);
+      status.textContent = "";
+    } catch (err) {
+      var message = err && err.message ? err.message : "Request failed. Is the local demo server running?";
+      showError(message);
+      status.textContent = "";
+    } finally {
+      redactButton.disabled = false;
+      redactButton.textContent = "Redact";
+      resultPanel.removeAttribute("aria-busy");
+    }
+  });
+
+  copyButton.addEventListener("click", async function () {
+    var value = outputText.value;
+    if (!value) {
+      return;
+    }
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(value);
+      } else {
+        outputText.focus();
+        outputText.select();
+        if (!document.execCommand("copy")) {
+          throw new Error("Copy command failed.");
+        }
+      }
+      status.textContent = "Copied.";
+      window.setTimeout(function () {
+        if (status.textContent === "Copied.") {
+          status.textContent = "";
+        }
+      }, 1600);
+    } catch (err) {
+      showError("Could not copy to the clipboard. Select the text and copy manually.");
+    }
+  });
+})();
+</script>
+</body>
+</html>

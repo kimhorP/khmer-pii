@@ -63,77 +63,81 @@ def load_fixtures(fixtures_dir: str | Path) -> FixtureSet:
         )
         try:
             texts[relative] = path.read_text(encoding="utf-8")
-        except OSError as exc:
+        except (OSError, UnicodeDecodeError) as exc:
             raise FixtureError(f"{path}: cannot read fixture: {exc}") from exc
         fixtures.append(relative)
         group_of[relative] = group
 
+    try:
+        gold_text = gold_path.read_bytes().decode("utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        raise FixtureError(f"{gold_path}: cannot read gold labels: {exc}") from exc
+
     gold: list[dict] = []
-    with gold_path.open(encoding="utf-8") as handle:
-        for line_number, raw in enumerate(handle, start=1):
-            line = raw.strip()
-            if not line:
-                continue
-            try:
-                record = json.loads(line)
-            except json.JSONDecodeError as exc:
-                raise FixtureError(f"{gold_path}: line {line_number}: invalid JSON: {exc}") from exc
+    for line_number, raw in enumerate(gold_text.splitlines(), start=1):
+        line = raw.strip()
+        if not line:
+            continue
+        try:
+            record = json.loads(line)
+        except json.JSONDecodeError as exc:
+            raise FixtureError(f"{gold_path}: line {line_number}: invalid JSON: {exc}") from exc
+        _require(
+            isinstance(record, dict),
+            f"{gold_path}: line {line_number}: expected a JSON object",
+        )
+        for key in ("fixture", "type", "start", "end", "value"):
             _require(
-                isinstance(record, dict),
-                f"{gold_path}: line {line_number}: expected a JSON object",
+                key in record,
+                f"{gold_path}: line {line_number}: missing required key {key!r}",
             )
-            for key in ("fixture", "type", "start", "end", "value"):
-                _require(
-                    key in record,
-                    f"{gold_path}: line {line_number}: missing required key {key!r}",
-                )
-            fixture = record["fixture"]
-            _require(
-                isinstance(fixture, str) and fixture in texts,
-                f"{gold_path}: line {line_number}: unknown fixture {fixture!r}",
-            )
-            _require(
-                isinstance(record["type"], str) and record["type"],
-                f"{gold_path}: line {line_number}: type must be a non-empty string",
-            )
-            start, end = record["start"], record["end"]
-            _require(
-                isinstance(start, int) and not isinstance(start, bool),
-                f"{gold_path}: line {line_number}: start must be an integer",
-            )
-            _require(
-                isinstance(end, int) and not isinstance(end, bool),
-                f"{gold_path}: line {line_number}: end must be an integer",
-            )
-            text = texts[fixture]
-            _require(
-                0 <= start < end <= len(text),
-                f"{gold_path}: line {line_number}: span [{start}, {end}) is out of range "
-                f"for {fixture} (length {len(text)})",
-            )
-            _require(
-                isinstance(record["value"], str),
-                f"{gold_path}: line {line_number}: value must be a string",
-            )
-            _require(
-                text[start:end] == record["value"],
-                f"{gold_path}: line {line_number}: text[{start}:{end}] is "
-                f"{text[start:end]!r}, expected {record['value']!r}",
-            )
-            _require(
-                group_of[fixture] != "negative",
-                f"{gold_path}: line {line_number}: negative fixtures must not have gold labels",
-            )
-            gold.append(
-                {
-                    "fixture": fixture,
-                    "type": record["type"],
-                    "start": start,
-                    "end": end,
-                    "value": record["value"],
-                    "line": line_number,
-                }
-            )
+        fixture = record["fixture"]
+        _require(
+            isinstance(fixture, str) and fixture in texts,
+            f"{gold_path}: line {line_number}: unknown fixture {fixture!r}",
+        )
+        _require(
+            isinstance(record["type"], str) and record["type"],
+            f"{gold_path}: line {line_number}: type must be a non-empty string",
+        )
+        start, end = record["start"], record["end"]
+        _require(
+            isinstance(start, int) and not isinstance(start, bool),
+            f"{gold_path}: line {line_number}: start must be an integer",
+        )
+        _require(
+            isinstance(end, int) and not isinstance(end, bool),
+            f"{gold_path}: line {line_number}: end must be an integer",
+        )
+        text = texts[fixture]
+        _require(
+            0 <= start < end <= len(text),
+            f"{gold_path}: line {line_number}: span [{start}, {end}) is out of range "
+            f"for {fixture} (length {len(text)})",
+        )
+        _require(
+            isinstance(record["value"], str),
+            f"{gold_path}: line {line_number}: value must be a string",
+        )
+        _require(
+            text[start:end] == record["value"],
+            f"{gold_path}: line {line_number}: text[{start}:{end}] is "
+            f"{text[start:end]!r}, expected {record['value']!r}",
+        )
+        _require(
+            group_of[fixture] != "negative",
+            f"{gold_path}: line {line_number}: negative fixtures must not have gold labels",
+        )
+        gold.append(
+            {
+                "fixture": fixture,
+                "type": record["type"],
+                "start": start,
+                "end": end,
+                "value": record["value"],
+                "line": line_number,
+            }
+        )
 
     # Gold entities of different types must not overlap.
     by_fixture: dict[str, list[dict]] = {}

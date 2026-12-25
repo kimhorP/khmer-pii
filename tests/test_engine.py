@@ -3,7 +3,7 @@ from presidio_analyzer import AnalyzerEngine, RecognizerRegistry
 
 from khmer_pii import analyze, build_analyzer, build_bilingual_analyzer, get_recognizers
 from khmer_pii.bilingual import BilingualAnalyzer
-from khmer_pii.engine import BlankEnglishNlpEngine, KhmerNlpEngine
+from khmer_pii.engine import MAX_TEXT_LENGTH, BlankEnglishNlpEngine, KhmerNlpEngine
 from khmer_pii.recognizers import KhmerPhoneRecognizer
 
 
@@ -20,6 +20,15 @@ def test_khmer_analyzer_returns_results_for_language_km():
     analyzer = build_analyzer("khmer")
     results = analyzer.analyze(text="ទូរសព្ទ 012 345 678", language="km")
     assert any(result.entity_type == "PHONE_NUMBER" for result in results)
+
+
+def test_blank_engines_raise_spacy_max_length():
+    khmer = build_analyzer("khmer")
+    english = build_analyzer("english")
+    assert khmer.nlp_engine.nlp["km"].max_length == MAX_TEXT_LENGTH
+    assert english.nlp_engine.nlp["en"].max_length == MAX_TEXT_LENGTH
+    assert MAX_TEXT_LENGTH > 1_000_000
+    assert analyze("x" * 1_000_001) == []
 
 
 def test_english_profile_uses_blank_engine_without_downloads():
