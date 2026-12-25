@@ -307,7 +307,10 @@ def test_detect_cli_handles_broken_pipe_cleanly(tmp_path, monkeypatch):
             pass
 
         def fileno(self):
-            raise AttributeError("no fileno")
+            raise OSError("no fileno")
+
+        def isatty(self):
+            return False
 
     monkeypatch.setattr("khmer_pii.eval.cli.sys.stdout", BrokenStdout())
     assert main(["detect", str(path)]) == 0
