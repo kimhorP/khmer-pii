@@ -61,6 +61,7 @@ packages = ["src/khmer_pii"]
 [tool.uv]
 constraint-dependencies = [
     "blis<=1.2.0; python_version < '3.10'",
+    "spacy<=3.8.7; python_version < '3.10'",
 ]
 
 [tool.ruff]
