@@ -7,7 +7,9 @@ __pycache__/
 .claude/
 dist/
 build/
-docs/
+docs/*
+!docs/api.md
+!docs/cli.md
 *.egg-info/
 .coverage
 htmlcov/
