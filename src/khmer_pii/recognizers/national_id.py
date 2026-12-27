@@ -47,6 +47,7 @@ class KhmerNationalIdRecognizer(KhmerRegexRecognizer):
         context_boost: float = 0.40,
         conflict_penalty: float = 0.30,
         accepted_lengths: tuple[int, ...] = (9, 10),
+        labeled_accepted_lengths: tuple[int, ...] = (11, 12, 13, 14, 15, 16),
         ten_digit_base: float = 0.55,
         ten_digit_context_boost: float = 0.15,
         phone_conflict_penalty: float = 0.10,
@@ -56,6 +57,7 @@ class KhmerNationalIdRecognizer(KhmerRegexRecognizer):
         name: str | None = None,
     ) -> None:
         self.accepted_lengths = tuple(accepted_lengths)
+        self.labeled_accepted_lengths = tuple(labeled_accepted_lengths)
         self.ten_digit_base = ten_digit_base
         self.ten_digit_context_boost = ten_digit_context_boost
         self.phone_conflict_penalty = phone_conflict_penalty
@@ -92,7 +94,10 @@ class KhmerNationalIdRecognizer(KhmerRegexRecognizer):
             if len(kinds) > 1:
                 return None
         digits = "".join(group.digits for group in groups)
-        if len(digits) not in self.accepted_lengths:
+        if (
+            len(digits) not in self.accepted_lengths
+            and len(digits) not in self.labeled_accepted_lengths
+        ):
             return None
         return digits
 
@@ -273,10 +278,13 @@ class KhmerNationalIdRecognizer(KhmerRegexRecognizer):
     ) -> tuple[float, str, dict] | None:
         value = re.sub(r"\D", "", normalized_text[start:end])
         length = len(value)
-        if length not in self.accepted_lengths:
+        labeled_overlong = length not in self.accepted_lengths
+        if labeled_overlong and length not in self.labeled_accepted_lengths:
+            return None
+        if labeled_overlong and (not context_hit_flag or conflict_hit):
             return None
 
-        if length == 10:
+        if length == 10 or labeled_overlong:
             if not context_hit_flag:
                 return None
             score = self.ten_digit_base
@@ -293,12 +301,11 @@ class KhmerNationalIdRecognizer(KhmerRegexRecognizer):
 
         if score <= 0:
             return None
-        return (
-            score,
-            value,
-            {
-                "validated": length == 9,
-                "length": length,
-                "phone_conflict": phone_valid,
-            },
-        )
+        extra = {
+            "validated": length == 9,
+            "length": length,
+            "phone_conflict": phone_valid,
+        }
+        if labeled_overlong:
+            extra["labeled_overlong"] = True
+        return (score, value, extra)

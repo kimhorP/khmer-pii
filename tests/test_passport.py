@@ -51,3 +51,13 @@ def test_passport_khmer_digits_normalized():
     result = results[0]
     assert text[result.start : result.end] == "K១២៣៤៥៦៧"
     assert result.recognition_metadata["normalized_value"] == "K1234567"
+
+
+def test_passport_eight_digits_with_context():
+    text = "លេខលិខិតឆ្លងដែន៖ N12345678"
+    results = KhmerPassportRecognizer().analyze(text, [])
+    assert len(results) == 1
+    result = results[0]
+    assert text[result.start : result.end] == "N12345678"
+    assert result.score == 0.80
+    assert result.recognition_metadata["context_hit"] is True

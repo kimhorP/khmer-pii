@@ -97,6 +97,27 @@ def test_redact_english_profile_covers_overlong_stock_phone_span():
     assert result.text == "ទូរសព្ទ <PHONE_NUMBER>"
 
 
+def test_redact_contract_names_ids_and_terms():
+    text = (
+        "**ភាគីទី១៖ លោក សុខ ដារ៉ា (Sok Dara)**\n"
+        "- អត្តសញ្ញាណប័ណ្ណលេខ៖ ០១០៩៥០០០១២៣៤\n"
+        "**ភាគីទី២៖ លោក ចាន់ វិសាល (Chan Visal)**\n"
+        "ត្រូវបំពេញកាតព្វកិច្ចតាមលក្ខខណ្ឌដែលបានព្រមព្រៀង។\n"
+        "ឈ្មោះ៖ លោក លី វុទ្ធី"
+    )
+    result = redact(text).text
+    assert "លក្ខខណ្ឌ" in result
+    for leaked in (
+        "សុខ ដារ៉ា",
+        "Sok Dara",
+        "០១០៩៥០០០១២៣៤",
+        "ចាន់ វិសាល",
+        "Chan Visal",
+        "លី វុទ្ធី",
+    ):
+        assert leaked not in result
+
+
 def test_redact_mixed_operators_exact_span_tie_applies_stricter_operator():
     text = "អត្តសញ្ញាណ និងគណនី 123456789"
     result = redact(

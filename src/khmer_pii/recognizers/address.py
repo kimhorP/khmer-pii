@@ -56,6 +56,9 @@ _DEFAULT_STOP_WORDS = (
 _KEYWORD_NON_ADDRESS_SUFFIXES = {
     "ភូមិ": ("សាស្ត្រ", "វិទ្យា"),
 }
+_KEYWORD_NON_ADDRESS_PREFIXES = {
+    "ខណ្ឌ": ("លក្ខ",),
+}
 _COMPOUND_KEYWORD_PREFIXES = ("អនុ", "ឧប", "ប្រ", "មហា")
 _EXTRA_ADMIN_UNITS = (("ផ្ទះលេខ", "house_number"),)
 _STRUCTURED_BOUNDARY_PATTERN = (
@@ -234,6 +237,14 @@ class KhmerAddressRecognizer(KhmerBaseRecognizer):
                 keyword_start >= len(prefix)
                 and normalized_text[keyword_start - len(prefix) : keyword_start] == prefix
                 for prefix in _COMPOUND_KEYWORD_PREFIXES
+            ):
+                cursor = max(cursor, keyword_end)
+                continue
+            skip_prefixes = _KEYWORD_NON_ADDRESS_PREFIXES.get(keyword)
+            if skip_prefixes and any(
+                keyword_start >= len(prefix)
+                and normalized_text[keyword_start - len(prefix) : keyword_start] == prefix
+                for prefix in skip_prefixes
             ):
                 cursor = max(cursor, keyword_end)
                 continue

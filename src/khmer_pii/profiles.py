@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from presidio_analyzer import AnalyzerEngine, RecognizerRegistry
-from presidio_analyzer.predefined_recognizers import EmailRecognizer
 
 from .engine import BlankEnglishNlpEngine, KhmerNlpEngine, NoOpContextAwareEnhancer
 from .recognizers import (
@@ -15,6 +14,7 @@ from .recognizers import (
     KhmerPhoneRecognizer,
     resolve_overlaps,
 )
+from .recognizers.email import KhmerEmailRecognizer
 
 PROFILES = ("khmer", "english", "bilingual")
 _LANGUAGE_BY_PROFILE = {"khmer": "km", "english": "en"}
@@ -59,7 +59,7 @@ def build_analyzer(profile: str = "khmer", nlp_engine=None) -> AnalyzerEngine:
     if profile == "khmer":
         engine = nlp_engine if nlp_engine is not None else KhmerNlpEngine()
         recognizers = get_recognizers("khmer")
-        recognizers.append(EmailRecognizer(supported_language="km"))
+        recognizers.append(KhmerEmailRecognizer(supported_language="km"))
         registry = RecognizerRegistry(recognizers=recognizers, supported_languages=["km"])
         return AnalyzerEngine(
             registry=registry,

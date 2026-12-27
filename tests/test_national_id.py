@@ -78,6 +78,24 @@ def test_national_id_grouped_with_joiners_preserves_offsets():
     assert result.end - result.start == len("០២៣\u200b៤៥៦\u2060៧៨៩")
 
 
+def test_national_id_overlong_with_label_context():
+    text = "អត្តសញ្ញាណប័ណ្ណលេខ៖ ០១០៩៥០០០១២៣៤"
+    results = KhmerNationalIdRecognizer().analyze(text, [])
+    assert len(results) == 1
+    result = results[0]
+    assert text[result.start : result.end] == "០១០៩៥០០០១២៣៤"
+    assert result.score == 0.70
+    assert result.recognition_metadata["length"] == 12
+    assert result.recognition_metadata["labeled_overlong"] is True
+
+
+def test_national_id_overlong_requires_label_context_and_no_conflict():
+    recognizer = KhmerNationalIdRecognizer()
+    assert recognizer.analyze("០១០៩៥០០០១២៣៤", []) == []
+    assert recognizer.analyze("123456789012", []) == []
+    assert recognizer.analyze("គណនី ០១០៩៥០០០១២៣៤", []) == []
+
+
 def test_national_id_rejects_overlong_grouped_run():
     recognizer = KhmerNationalIdRecognizer()
     assert recognizer.analyze("123-023 456 789", []) == []
@@ -226,3 +244,13 @@ def test_national_id_zero_prefixed_formatted_wins_over_phone_with_context():
 def test_national_id_rejects_date_like_groups():
     recognizer = KhmerNationalIdRecognizer()
     assert recognizer.analyze("អត្តសញ្ញាណប័ណ្ណលេខ 31/01/2026", []) == []
+
+
+def test_national_id_fourteen_digits_with_label_context():
+    text = "អត្តសញ្ញាណប័ណ្ណលេខ៖ ០១២០៩៨០០១២៣៤៥៦"
+    results = KhmerNationalIdRecognizer().analyze(text, [])
+    assert len(results) == 1
+    result = results[0]
+    assert text[result.start : result.end] == "០១២០៩៨០០១២៣៤៥៦"
+    assert result.recognition_metadata["length"] == 14
+    assert result.recognition_metadata["labeled_overlong"] is True

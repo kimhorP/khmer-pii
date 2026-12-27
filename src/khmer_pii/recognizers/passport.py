@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import re
+
 from .base import KhmerRegexRecognizer
 
 DEFAULT_POSITIVE_CONTEXT = (
@@ -26,6 +28,7 @@ class KhmerPassportRecognizer(KhmerRegexRecognizer):
         conflict_penalty: float = 0.20,
         letter_count: int = 1,
         digit_count: int = 7,
+        context_digit_counts: tuple[int, ...] | None = None,
         pattern: str | None = None,
         supported_language: str = "km",
         positive_context: list[str] | None = None,
@@ -34,9 +37,26 @@ class KhmerPassportRecognizer(KhmerRegexRecognizer):
     ) -> None:
         self.letter_count = letter_count
         self.digit_count = digit_count
-        self.pattern = pattern or build_passport_pattern(letter_count, digit_count)
+        if pattern is not None:
+            self.pattern = pattern
+            self._context_only_digit_counts: frozenset[int] = frozenset()
+            patterns = [pattern]
+        else:
+            self.pattern = build_passport_pattern(letter_count, digit_count)
+            extra_counts = (
+                tuple(context_digit_counts)
+                if context_digit_counts is not None
+                else (digit_count + 1,)
+            )
+            extra_counts = tuple(
+                count for count in extra_counts if count != digit_count and count > 0
+            )
+            self._context_only_digit_counts = frozenset(extra_counts)
+            patterns = [self.pattern] + [
+                build_passport_pattern(letter_count, count) for count in extra_counts
+            ]
         super().__init__(
-            patterns=[self.pattern],
+            patterns=patterns,
             base_score=base_score,
             context_boost=context_boost,
             conflict_penalty=conflict_penalty,
@@ -55,6 +75,9 @@ class KhmerPassportRecognizer(KhmerRegexRecognizer):
         conflict_hit: bool,
     ) -> tuple[float, str, dict] | None:
         value = normalized_text[start:end]
+        digits = re.sub(r"\D", "", value)
+        if len(digits) in self._context_only_digit_counts and not context_hit_flag:
+            return None
         score = self._default_score(context_hit_flag, conflict_hit)
         if score <= 0:
             return None

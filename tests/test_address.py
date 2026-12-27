@@ -101,6 +101,14 @@ def test_address_does_not_match_admin_keyword_inside_compound_word():
     assert KhmerAddressRecognizer().analyze("ភូមិសាស្ត្រខ្មែរ", []) == []
 
 
+def test_address_does_not_match_khan_inside_lakkhakhan():
+    text = "ត្រូវបំពេញកាតព្វកិច្ចតាមលក្ខខណ្ឌដែលបានព្រមព្រៀង។"
+    assert KhmerAddressRecognizer().analyze(text, []) == []
+    from khmer_pii import redact
+
+    assert redact(text).text == text
+
+
 def test_address_stops_before_trailing_year_and_currency():
     recognizer = KhmerAddressRecognizer()
     for text, expected in [

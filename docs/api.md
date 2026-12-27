@@ -19,7 +19,7 @@ PHONE_NUMBER 21 32 0.85 012 345 678
 
 `analyze()` returns a list of Presidio `RecognizerResult` objects sorted by `start`. Each result has `entity_type`, `start`, `end`, `score`, and `recognition_metadata`. Offsets are Python string indices into the original text; Khmer digits and zero-width spaces are normalized internally without changing offsets.
 
-Metadata includes `recognizer_name`, `language`, `matched_text`, `normalized_value`, `context_hit`, and `conflict_hit`. Recognizers may add fields such as `competing_types`, `overlaps`, `validated`, and person context fields. When spans merge into a union, fields that described a shorter span (`matched_text`, `normalized_value`) can be absent; `competing_types` records other entity types on the same span and `overlaps` records different-type overlapping spans. Scores are heuristic, not calibrated probabilities.
+Metadata includes `recognizer_name`, `language`, `matched_text`, `normalized_value`, `context_hit`, and `conflict_hit`. Recognizers may add fields such as `competing_types`, `overlaps`, `validated`, `given_name_known`, `labeled_overlong`, and person context fields. When spans merge into a union, fields that described a shorter span (`matched_text`, `normalized_value`) can be absent; `competing_types` records other entity types on the same span and `overlaps` records different-type overlapping spans. Scores are heuristic, not calibrated probabilities.
 
 ## `redact()`
 
