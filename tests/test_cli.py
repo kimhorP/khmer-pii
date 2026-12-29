@@ -1,5 +1,9 @@
 import io
 import json
+import stat
+import subprocess
+import sys
+from pathlib import Path
 
 import pytest
 
@@ -81,6 +85,19 @@ def test_cli_missing_spacy_model_is_clear_error(tmp_path, capsys):
     )
     assert code == 2
     assert "not installed" in capsys.readouterr().err
+
+
+def test_cli_missing_spacy_package_exits_2(tmp_path, capsys, monkeypatch):
+    path = tmp_path / "doc.txt"
+    path.write_text("hello", encoding="utf-8")
+    monkeypatch.setitem(sys.modules, "spacy", None)
+    code = main(["detect", str(path), "--profile", "english", "--spacy-model", "en_core_web_sm"])
+    assert code == 2
+    err = capsys.readouterr().err
+    assert "spaCy" in err
+    assert "not installed" in err
+    assert "pip install 'khmer-pii[english]'" in err
+    assert "Traceback" not in err
 
 
 def test_cli_bilingual_without_model_warns(tmp_path, capsys):
@@ -262,6 +279,183 @@ def test_redact_cli_reports_too_long_text_cleanly(tmp_path, capsys, monkeypatch)
     assert "Traceback" not in err
 
 
+@pytest.mark.parametrize("command", ["detect", "redact", "rehydrate"])
+def test_cli_rejects_over_limit_input_text_cleanly(tmp_path, capsys, monkeypatch, command):
+    monkeypatch.setattr("khmer_pii.eval.cli.MAX_TEXT_LENGTH", 5)
+    path = tmp_path / "doc.txt"
+    path.write_text("123456", encoding="utf-8")
+    argv = [command, str(path)]
+    if command == "rehydrate":
+        vault_path = tmp_path / "vault.json"
+        vault_path.write_text(
+            json.dumps({"version": 1, "tokens": {}}),
+            encoding="utf-8",
+        )
+        argv += ["--vault", str(vault_path)]
+    assert main(argv) == 1
+    err = capsys.readouterr().err
+    assert "text is too long for the analyzer" in err
+    assert "Traceback" not in err
+
+
+def test_pseudonymize_cli_rejects_over_limit_input_cleanly(tmp_path, capsys, monkeypatch):
+    monkeypatch.setattr("khmer_pii.eval.cli.MAX_TEXT_LENGTH", 5)
+    path = tmp_path / "doc.txt"
+    path.write_text("123456", encoding="utf-8")
+    vault_path = tmp_path / "vault.json"
+    assert main(["pseudonymize", str(path), "--vault", str(vault_path)]) == 1
+    err = capsys.readouterr().err
+    assert "text is too long for the analyzer" in err
+    assert "Traceback" not in err
+    assert not vault_path.exists()
+
+
+def test_cli_rejects_oversized_input_file_before_reading(tmp_path, capsys, monkeypatch):
+    monkeypatch.setattr("khmer_pii.eval.cli.MAX_TEXT_LENGTH", 1)
+    path = tmp_path / "doc.txt"
+    path.write_bytes(b"12345")
+    real_read_bytes = Path.read_bytes
+    read_calls = []
+
+    def guarded_read_bytes(self):
+        if self == path:
+            read_calls.append(self)
+            raise AssertionError("oversized input should not be read")
+        return real_read_bytes(self)
+
+    monkeypatch.setattr(Path, "read_bytes", guarded_read_bytes)
+    assert main(["detect", str(path)]) == 1
+    err = capsys.readouterr().err
+    assert "text is too long for the analyzer" in err
+    assert "Traceback" not in err
+    assert read_calls == []
+
+
+def test_eval_cli_rejects_over_limit_fixture_cleanly(tmp_path, capsys, monkeypatch):
+    fixtures = _make_fixtures(tmp_path)
+    monkeypatch.setattr("khmer_pii.profiles.MAX_TEXT_LENGTH", 5)
+    assert main(["eval", str(fixtures)]) == 1
+    err = capsys.readouterr().err
+    assert "text is too long for the analyzer" in err
+    assert "Traceback" not in err
+
+
+def test_redact_cli_out_file_is_0600_and_overwrites_0644(tmp_path, capsys):
+    path = tmp_path / "doc.txt"
+    path.write_text("ទូរសព្ទ 012 345 678\n", encoding="utf-8")
+    out_path = tmp_path / "reports" / "redacted.txt"
+    out_path.parent.mkdir()
+    out_path.write_text("old content", encoding="utf-8")
+    out_path.chmod(0o644)
+    assert main(["redact", str(path), "--out", str(out_path)]) == 0
+    assert stat.S_IMODE(out_path.stat().st_mode) == 0o600
+    assert out_path.read_text(encoding="utf-8") == "ទូរសព្ទ <PHONE_NUMBER>\n"
+
+
+def test_pseudonymize_and_rehydrate_cli_out_files_are_0600(tmp_path, capsys):
+    path = tmp_path / "doc.txt"
+    text = "លោក សុខ ដារា ទូរសព្ទ 012 345 678\n"
+    path.write_text(text, encoding="utf-8")
+    vault_path = tmp_path / "vault.json"
+    out_path = tmp_path / "out.txt"
+    assert (
+        main(["pseudonymize", str(path), "--vault", str(vault_path), "--out", str(out_path)]) == 0
+    )
+    assert stat.S_IMODE(out_path.stat().st_mode) == 0o600
+
+    restored_path = tmp_path / "restored.txt"
+    restored_path.write_text("old content", encoding="utf-8")
+    restored_path.chmod(0o644)
+    assert (
+        main(
+            [
+                "rehydrate",
+                str(out_path),
+                "--vault",
+                str(vault_path),
+                "--out",
+                str(restored_path),
+            ]
+        )
+        == 0
+    )
+    assert stat.S_IMODE(restored_path.stat().st_mode) == 0o600
+    assert restored_path.read_text(encoding="utf-8") == text
+
+
+def test_eval_cli_out_file_is_0600(tmp_path, capsys):
+    fixtures = _make_fixtures(tmp_path)
+    out_path = tmp_path / "reports" / "report.json"
+    assert main(["eval", str(fixtures), "--out", str(out_path)]) == 0
+    assert stat.S_IMODE(out_path.stat().st_mode) == 0o600
+
+
+def test_pseudonymize_cli_rejects_out_equal_to_vault(tmp_path, capsys):
+    path = tmp_path / "doc.txt"
+    path.write_text("លោក សុខ ដារា", encoding="utf-8")
+    vault_path = tmp_path / "vault.json"
+    original = '{"version": 1, "tokens": {}}\n'
+    vault_path.write_text(original, encoding="utf-8")
+    code = main(
+        [
+            "pseudonymize",
+            str(path),
+            "--vault",
+            str(vault_path),
+            "--out",
+            str(vault_path),
+        ]
+    )
+    assert code == 2
+    err = capsys.readouterr().err
+    assert "--out" in err
+    assert "vault" in err
+    assert "Traceback" not in err
+    assert vault_path.read_text(encoding="utf-8") == original
+
+
+def test_pseudonymize_cli_rejects_out_resolving_to_vault(tmp_path, capsys):
+    path = tmp_path / "doc.txt"
+    path.write_text("លោក សុខ ដារា", encoding="utf-8")
+    vault_path = tmp_path / "vault.json"
+    original = '{"version": 1, "tokens": {}}\n'
+    vault_path.write_text(original, encoding="utf-8")
+    link_path = tmp_path / "vault-link.json"
+    link_path.symlink_to(vault_path)
+    code = main(
+        [
+            "pseudonymize",
+            str(path),
+            "--vault",
+            str(vault_path),
+            "--out",
+            str(link_path),
+        ]
+    )
+    assert code == 2
+    capsys.readouterr()
+    assert vault_path.read_text(encoding="utf-8") == original
+
+
+def test_rehydrate_cli_rejects_out_equal_to_vault(tmp_path, capsys):
+    payload = {
+        "version": 1,
+        "tokens": {"<PERSON_aaaaaaaa>": {"entity_type": "PERSON", "value": "សុខ ដារា"}},
+    }
+    vault_path = tmp_path / "vault.json"
+    original = json.dumps(payload, ensure_ascii=False)
+    vault_path.write_text(original, encoding="utf-8")
+    path = tmp_path / "doc.txt"
+    path.write_text("លោក <PERSON_aaaaaaaa>", encoding="utf-8")
+    code = main(["rehydrate", str(path), "--vault", str(vault_path), "--out", str(vault_path)])
+    assert code == 2
+    err = capsys.readouterr().err
+    assert "--out" in err
+    assert "vault" in err
+    assert "Traceback" not in err
+    assert vault_path.read_text(encoding="utf-8") == original
+
+
 def test_redact_cli_wraps_unexpected_redaction_error(tmp_path, capsys, monkeypatch):
     path = tmp_path / "doc.txt"
     path.write_text("hello", encoding="utf-8")
@@ -362,6 +556,24 @@ def test_eval_cli_out_directory_error_is_clean(tmp_path, capsys):
     assert "Traceback" not in err
 
 
+def test_khmer_detect_cli_never_imports_spacy(tmp_path):
+    path = tmp_path / "doc.txt"
+    path.write_text("ទូរសព្ទ 012 345 678", encoding="utf-8")
+    code = (
+        "import sys\n"
+        "from khmer_pii.eval.cli import main\n"
+        f"assert main(['detect', {str(path)!r}, '--profile', 'khmer']) == 0\n"
+        "assert 'spacy' not in sys.modules, 'spacy imported for khmer detect'\n"
+    )
+    completed = subprocess.run(
+        [sys.executable, "-c", code],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert completed.returncode == 0, completed.stderr
+
+
 def test_eval_cli_reports_analyzer_value_error_cleanly(tmp_path, capsys, monkeypatch):
     fixtures = _make_fixtures(tmp_path)
 
@@ -374,3 +586,282 @@ def test_eval_cli_reports_analyzer_value_error_cleanly(tmp_path, capsys, monkeyp
     assert "text is too long for the analyzer" in err
     assert "E088" not in err
     assert "Traceback" not in err
+
+
+def test_pseudonymize_cli_creates_fresh_0600_vault_and_outputs_tokens(tmp_path, capsys):
+    path = tmp_path / "doc.txt"
+    text = "លោក សុខ ដារា ទូរសព្ទ 012 345 678\n"
+    path.write_text(text, encoding="utf-8")
+    vault_path = tmp_path / "vault.json"
+    out_path = tmp_path / "out.txt"
+
+    assert (
+        main(["pseudonymize", str(path), "--vault", str(vault_path), "--out", str(out_path)]) == 0
+    )
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == ""
+    assert stat.S_IMODE(vault_path.stat().st_mode) == 0o600
+
+    out = out_path.read_text(encoding="utf-8")
+    assert out != text
+    assert "សុខ ដារា" not in out
+    assert "012 345 678" not in out
+    assert "<PERSON_" in out
+    assert "<PHONE_NUMBER_" in out
+
+    payload = json.loads(vault_path.read_text(encoding="utf-8"))
+    assert payload["version"] == 1
+    assert len(payload["tokens"]) == 2
+
+
+def test_rehydrate_cli_restores_exact_original_text(tmp_path, capsys):
+    path = tmp_path / "doc.txt"
+    text = "លោក សុខ ដារា ទូរសព្ទ 012 345 678\n"
+    path.write_bytes(text.encode("utf-8"))
+    vault_path = tmp_path / "vault.json"
+    out_path = tmp_path / "out.txt"
+    assert (
+        main(["pseudonymize", str(path), "--vault", str(vault_path), "--out", str(out_path)]) == 0
+    )
+
+    restored_path = tmp_path / "restored.txt"
+    assert (
+        main(["rehydrate", str(out_path), "--vault", str(vault_path), "--out", str(restored_path)])
+        == 0
+    )
+    assert restored_path.read_bytes() == text.encode("utf-8")
+
+    assert main(["rehydrate", str(out_path), "--vault", str(vault_path)]) == 0
+    assert capsys.readouterr().out == text
+
+
+def test_pseudonymize_cli_reuses_tokens_and_extends_vault(tmp_path, capsys):
+    vault_path = tmp_path / "vault.json"
+    first_path = tmp_path / "first.txt"
+    first_path.write_text("លោក សុខ ដារា\n", encoding="utf-8")
+    assert main(["pseudonymize", str(first_path), "--vault", str(vault_path)]) == 0
+    first = capsys.readouterr().out
+
+    second_path = tmp_path / "second.txt"
+    second_path.write_text("លោក សុខ ដារា ទូរសព្ទ 012 345 678\n", encoding="utf-8")
+    assert main(["pseudonymize", str(second_path), "--vault", str(vault_path)]) == 0
+    second = capsys.readouterr().out
+
+    payload = json.loads(vault_path.read_text(encoding="utf-8"))
+    person_tokens = [
+        token for token, entry in payload["tokens"].items() if entry["entity_type"] == "PERSON"
+    ]
+    phone_tokens = [
+        token
+        for token, entry in payload["tokens"].items()
+        if entry["entity_type"] == "PHONE_NUMBER"
+    ]
+    assert len(person_tokens) == 1
+    assert person_tokens[0] in first
+    assert person_tokens[0] in second
+    assert len(phone_tokens) == 1
+    assert phone_tokens[0] in second
+    assert "012 345 678" not in second
+    assert stat.S_IMODE(vault_path.stat().st_mode) == 0o600
+
+
+def test_rehydrate_cli_missing_vault_is_clean_error(tmp_path, capsys):
+    path = tmp_path / "doc.txt"
+    path.write_text("hello", encoding="utf-8")
+    code = main(["rehydrate", str(path), "--vault", str(tmp_path / "missing.json")])
+    assert code == 1
+    err = capsys.readouterr().err
+    assert "vault" in err
+    assert "Traceback" not in err
+
+
+def test_rehydrate_cli_malformed_vault_is_clean_error(tmp_path, capsys):
+    path = tmp_path / "doc.txt"
+    path.write_text("hello", encoding="utf-8")
+    vault_path = tmp_path / "vault.json"
+    vault_path.write_text("{bad json", encoding="utf-8")
+    code = main(["rehydrate", str(path), "--vault", str(vault_path)])
+    assert code == 1
+    err = capsys.readouterr().err
+    assert "vault" in err
+    assert "Traceback" not in err
+
+
+def test_pseudonymize_cli_malformed_vault_is_clean_error(tmp_path, capsys):
+    path = tmp_path / "doc.txt"
+    path.write_text("លោក សុខ ដារា", encoding="utf-8")
+    vault_path = tmp_path / "vault.json"
+    vault_path.write_text("{bad json", encoding="utf-8")
+    code = main(["pseudonymize", str(path), "--vault", str(vault_path)])
+    assert code == 1
+    captured = capsys.readouterr()
+    assert "vault" in captured.err
+    assert "Traceback" not in captured.err
+    assert captured.out == ""
+    assert vault_path.read_text(encoding="utf-8") == "{bad json"
+
+
+def test_pseudonymize_cli_invalid_profile_exits_2(tmp_path):
+    path = tmp_path / "doc.txt"
+    path.write_text("hello", encoding="utf-8")
+    with pytest.raises(SystemExit) as exc:
+        main(
+            [
+                "pseudonymize",
+                str(path),
+                "--vault",
+                str(tmp_path / "vault.json"),
+                "--profile",
+                "french",
+            ]
+        )
+    assert exc.value.code == 2
+
+
+@pytest.mark.parametrize("profile", ["english", "bilingual"])
+def test_pseudonymize_cli_missing_spacy_model_exits_2(tmp_path, capsys, profile):
+    path = tmp_path / "doc.txt"
+    path.write_text("hello", encoding="utf-8")
+    vault_path = tmp_path / "vault.json"
+    code = main(
+        [
+            "pseudonymize",
+            str(path),
+            "--vault",
+            str(vault_path),
+            "--profile",
+            profile,
+            "--spacy-model",
+            "not_a_real_model_xyz",
+        ]
+    )
+    assert code == 2
+    err = capsys.readouterr().err
+    assert "not installed" in err
+    assert "Traceback" not in err
+    assert not vault_path.exists()
+
+
+def test_pseudonymize_cli_preserves_crlf_lone_cr_and_non_pii(tmp_path, capsys):
+    for newline in ("\r\n", "\r"):
+        text = f"សួស្តី{newline}ទូរសព្ទ 012 345 678{newline}បញ្ចប់{newline}"
+        path = tmp_path / "doc.txt"
+        path.write_bytes(text.encode("utf-8"))
+        vault_path = tmp_path / f"vault-{len(newline)}.json"
+        out_path = tmp_path / "out.txt"
+
+        assert (
+            main(["pseudonymize", str(path), "--vault", str(vault_path), "--out", str(out_path)])
+            == 0
+        )
+        data = out_path.read_bytes().decode("utf-8")
+        assert data.startswith(f"សួស្តី{newline}ទូរសព្ទ <PHONE_NUMBER_")
+        assert data.endswith(f"{newline}បញ្ចប់{newline}")
+        assert "012 345 678" not in data
+        assert "\n" in data or "\r" in data
+
+        restored_path = tmp_path / "restored.txt"
+        assert (
+            main(
+                [
+                    "rehydrate",
+                    str(out_path),
+                    "--vault",
+                    str(vault_path),
+                    "--out",
+                    str(restored_path),
+                ]
+            )
+            == 0
+        )
+        assert restored_path.read_bytes() == text.encode("utf-8")
+
+        assert main(["pseudonymize", str(path), "--vault", str(vault_path)]) == 0
+        stdout_data = capsys.readouterr().out
+        assert stdout_data.startswith(f"សួស្តី{newline}ទូរសព្ទ <PHONE_NUMBER_")
+        assert stdout_data.endswith(f"{newline}បញ្ចប់{newline}")
+
+
+def test_pseudonymize_cli_preserves_non_pii_text_byte_for_byte(tmp_path, capsys):
+    text = "សួស្តី\u200bពិភពលោក\n\nថ្ងៃនេះអាកាសធាតុល្អ។  \n"
+    path = tmp_path / "doc.txt"
+    path.write_bytes(text.encode("utf-8"))
+    vault_path = tmp_path / "vault.json"
+    assert main(["pseudonymize", str(path), "--vault", str(vault_path)]) == 0
+    assert capsys.readouterr().out == text
+    assert stat.S_IMODE(vault_path.stat().st_mode) == 0o600
+
+
+def test_pseudonymize_cli_save_failure_writes_no_output(tmp_path, capsys):
+    path = tmp_path / "doc.txt"
+    path.write_text("លោក សុខ ដារា", encoding="utf-8")
+    out_path = tmp_path / "out.txt"
+    vault_path = tmp_path / "missing" / "vault.json"
+
+    code = main(["pseudonymize", str(path), "--vault", str(vault_path), "--out", str(out_path)])
+    assert code == 1
+    captured = capsys.readouterr()
+    assert "cannot save vault" in captured.err
+    assert "Traceback" not in captured.err
+    assert captured.out == ""
+    assert not out_path.exists()
+
+
+def test_redact_cli_has_no_vault_option_or_file(tmp_path, capsys):
+    doc = tmp_path / "doc.txt"
+    doc.write_text("ទូរសព្ទ 012 345 678", encoding="utf-8")
+    vault_path = tmp_path / "vault.json"
+
+    with pytest.raises(SystemExit) as exc:
+        main(["redact", str(doc), "--vault", str(vault_path)])
+    assert exc.value.code == 2
+    capsys.readouterr()
+    assert not vault_path.exists()
+
+    assert main(["redact", str(doc)]) == 0
+    capsys.readouterr()
+    assert sorted(item.name for item in tmp_path.iterdir()) == ["doc.txt"]
+
+
+def test_rehydrate_cli_does_not_build_an_analyzer(tmp_path, capsys, monkeypatch):
+    payload = {
+        "version": 1,
+        "tokens": {"<PERSON_aaaaaaaa>": {"entity_type": "PERSON", "value": "សុខ ដារា"}},
+    }
+    vault_path = tmp_path / "vault.json"
+    vault_path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+    path = tmp_path / "doc.txt"
+    path.write_text("លោក <PERSON_aaaaaaaa>", encoding="utf-8")
+
+    def fail(*args, **kwargs):
+        raise AssertionError("analyzer should not be built for rehydrate")
+
+    monkeypatch.setattr("khmer_pii.eval.cli._build_runner", fail)
+    monkeypatch.setattr("khmer_pii.pseudonym.analyze", fail)
+    assert main(["rehydrate", str(path), "--vault", str(vault_path)]) == 0
+    assert capsys.readouterr().out == "លោក សុខ ដារា"
+
+
+def test_rehydrate_cli_never_imports_spacy(tmp_path):
+    payload = {
+        "version": 1,
+        "tokens": {"<PERSON_aaaaaaaa>": {"entity_type": "PERSON", "value": "សុខ ដារា"}},
+    }
+    vault_path = tmp_path / "vault.json"
+    vault_path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+    path = tmp_path / "doc.txt"
+    path.write_text("<PERSON_aaaaaaaa>", encoding="utf-8")
+    code = (
+        "import sys\n"
+        "from khmer_pii.eval.cli import main\n"
+        f"assert main(['rehydrate', {str(path)!r}, '--vault', {str(vault_path)!r}]) == 0\n"
+        "assert 'spacy' not in sys.modules, 'spacy imported for rehydrate'\n"
+    )
+    completed = subprocess.run(
+        [sys.executable, "-c", code],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert completed.returncode == 0, completed.stderr

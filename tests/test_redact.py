@@ -2,10 +2,8 @@ import sys
 from pathlib import Path
 
 import pytest
-from presidio_analyzer import RecognizerResult
-from presidio_anonymizer.entities import EngineResult, OperatorConfig
 
-from khmer_pii import redact
+from khmer_pii import EngineResult, OperatorConfig, RecognizerResult, redact
 from khmer_pii.redact import build_operators, redact_analyzed, redact_results
 
 TEXT = "លោក សុខ ដារា ទូរសព្ទ 012 345 678"
@@ -51,7 +49,7 @@ def test_redact_remove_style():
     assert result.text == "លោក  ទូរសព្ទ "
 
 
-def test_redact_mask_covers_span_longer_than_presidio_example_limit():
+def test_redact_mask_covers_span_longer_than_anonymizer_example_limit():
     text = "a" * 100_005 + "@example.com"
     result = redact(text, operators=build_operators("mask"))
     assert result.text == "*" * len(text)
@@ -89,12 +87,6 @@ def test_redact_results_merges_overlapping_same_type_synthetic_spans():
     result = redact_results(text, results)
     assert result.text == "<PHONE_NUMBER>"
     assert len(result.items) == 1
-
-
-def test_redact_english_profile_covers_overlong_stock_phone_span():
-    text = "ទូរសព្ទ 012 345 678 5555"
-    result = redact(text, profile="english")
-    assert result.text == "ទូរសព្ទ <PHONE_NUMBER>"
 
 
 def test_redact_contract_names_ids_and_terms():
@@ -190,6 +182,40 @@ def test_redact_mixed_non_keep_operators_same_rank_raise_clear_error():
                 "DEFAULT": OperatorConfig("keep"),
             },
         )
+
+
+def test_redact_rejects_invalid_competing_type_metadata():
+    text = "abcdef"
+    result = RecognizerResult(
+        "PERSON",
+        0,
+        len(text),
+        0.9,
+        recognition_metadata={"competing_types": ["bad-type"]},
+    )
+    with pytest.raises(ValueError, match="Invalid competing type"):
+        redact_results(text, [result])
+
+
+@pytest.mark.parametrize("competing_types", ["PERSON", [123], [None]])
+def test_redact_rejects_malformed_competing_types_metadata(competing_types):
+    text = "abcdef"
+    result = RecognizerResult(
+        "PERSON",
+        0,
+        len(text),
+        0.9,
+        recognition_metadata={"competing_types": competing_types},
+    )
+    with pytest.raises(ValueError, match="competing"):
+        redact_results(text, [result])
+
+
+def test_redact_accepts_absent_or_none_competing_types():
+    text = "abcdef"
+    for metadata in ({}, {"competing_types": None}, {"competing_types": ["PHONE_NUMBER"]}):
+        result = RecognizerResult("PERSON", 0, len(text), 0.9, recognition_metadata=metadata)
+        assert redact_results(text, [result]).text == "<PERSON>"
 
 
 def test_redact_union_merge_preserves_competing_type_for_mixed_operators():
@@ -422,3 +448,206 @@ def test_redact_module_does_not_expose_leaky_prepare_results():
     import khmer_pii.redact as redact_module
 
     assert not hasattr(redact_module, "prepare_results")
+
+
+def test_redact_partial_mask_from_start():
+    text = "abcdef"
+    results = [RecognizerResult("THING", 0, len(text), 0.8)]
+    result = redact_results(
+        text,
+        results,
+        {
+            "DEFAULT": OperatorConfig(
+                "mask",
+                {"masking_char": "#", "chars_to_mask": 2, "from_end": False},
+            )
+        },
+    )
+    assert result.text == "##cdef"
+    item = result.items[0]
+    assert item.operator == "mask"
+    assert item.text == "##cdef"
+    assert (item.start, item.end) == (0, len(text))
+
+
+def test_redact_partial_mask_from_end():
+    text = "abcdef"
+    results = [RecognizerResult("THING", 0, len(text), 0.8)]
+    result = redact_results(
+        text,
+        results,
+        {
+            "DEFAULT": OperatorConfig(
+                "mask",
+                {"masking_char": "*", "chars_to_mask": 2, "from_end": True},
+            )
+        },
+    )
+    assert result.text == "abcd**"
+
+
+def test_redact_mask_zero_chars_leaves_text():
+    text = "abcdef"
+    results = [RecognizerResult("THING", 0, len(text), 0.8)]
+    result = redact_results(
+        text,
+        results,
+        {
+            "DEFAULT": OperatorConfig(
+                "mask",
+                {"masking_char": "*", "chars_to_mask": 0, "from_end": False},
+            )
+        },
+    )
+    assert result.text == text
+    assert result.items[0].operator == "mask"
+    assert result.items[0].text == text
+
+
+def test_redact_keep_operator_preserves_span():
+    text = "abcdef"
+    results = [RecognizerResult("THING", 1, 4, 0.8)]
+    result = redact_results(text, results, {"DEFAULT": OperatorConfig("keep")})
+    assert result.text == text
+    item = result.items[0]
+    assert item.operator == "keep"
+    assert item.text == "bcd"
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        {},
+        {"masking_char": "**", "chars_to_mask": 1, "from_end": False},
+        {"masking_char": 1, "chars_to_mask": 1, "from_end": False},
+        {"masking_char": "*", "chars_to_mask": "1", "from_end": False},
+        {"masking_char": "*", "chars_to_mask": True, "from_end": False},
+        {"masking_char": "*", "chars_to_mask": 1, "from_end": "no"},
+    ],
+)
+def test_redact_rejects_invalid_mask_params(params):
+    with pytest.raises(ValueError, match="mask operator"):
+        redact_results(
+            "abcdef",
+            [RecognizerResult("THING", 0, 6, 0.8)],
+            {"DEFAULT": OperatorConfig("mask", params)},
+        )
+
+
+def test_redact_custom_callable_success():
+    result = redact_results(
+        "abcdef",
+        [RecognizerResult("THING", 1, 4, 0.8)],
+        {"DEFAULT": OperatorConfig("custom", {"lambda": lambda value: f"[{len(value)}]"})},
+    )
+    assert result.text == "a[3]ef"
+    item = result.items[0]
+    assert item.operator == "custom"
+    assert item.text == "[3]"
+
+
+def test_redact_custom_non_string_return_raises():
+    with pytest.raises(ValueError, match="return a string"):
+        redact_results(
+            "abcdef",
+            [RecognizerResult("THING", 0, 6, 0.8)],
+            {"DEFAULT": OperatorConfig("custom", {"lambda": lambda value: 123})},
+        )
+
+
+def test_redact_custom_missing_callable_raises():
+    with pytest.raises(ValueError, match="callable"):
+        redact_results(
+            "abcdef",
+            [RecognizerResult("THING", 0, 6, 0.8)],
+            {"DEFAULT": OperatorConfig("custom")},
+        )
+
+
+def test_redact_custom_non_callable_lambda_raises():
+    with pytest.raises(ValueError, match="callable"):
+        redact_results(
+            "abcdef",
+            [RecognizerResult("THING", 0, 6, 0.8)],
+            {"DEFAULT": OperatorConfig("custom", {"lambda": "not callable"})},
+        )
+
+
+def test_redact_mutated_unknown_operator_raises():
+    config = OperatorConfig("replace")
+    config.operator_name = "hash"
+    with pytest.raises(ValueError, match="Unsupported operator"):
+        redact_results("abcdef", [RecognizerResult("THING", 0, 6, 0.8)], {"DEFAULT": config})
+
+
+def test_redact_default_union_on_partially_overlapping_different_types():
+    text = "abcdefghij"
+    results = [
+        RecognizerResult("ADDRESS", 0, 6, 0.5),
+        RecognizerResult("PHONE_NUMBER", 4, 10, 0.9),
+    ]
+    result = redact_results(text, results)
+    assert result.text == "<PHONE_NUMBER>"
+    assert len(result.items) == 1
+    item = result.items[0]
+    assert item.entity_type == "PHONE_NUMBER"
+    assert item.operator == "replace"
+    assert (item.start, item.end) == (0, len(result.text))
+
+
+def test_redact_items_use_output_offsets():
+    text = "a 012345678 b"
+    results = [RecognizerResult("PHONE_NUMBER", 2, 11, 0.8)]
+    result = redact_results(text, results)
+    assert result.text == "a <PHONE_NUMBER> b"
+    item = result.items[0]
+    assert item.text == "<PHONE_NUMBER>"
+    assert (item.start, item.end) == (2, 2 + len("<PHONE_NUMBER>"))
+    assert item.score == 0.8
+
+
+@pytest.mark.parametrize(
+    ("text", "result", "match"),
+    [
+        ("abcdef", RecognizerResult("PERSON", 4, 2, 0.8), "out of range"),
+        ("abcdef", RecognizerResult("PERSON", -1, 2, 0.8), "out of range"),
+        ("abcdef", RecognizerResult("PERSON", 0, 7, 0.8), "out of range"),
+        ("abcdef", RecognizerResult("PERSON", 2, 2, 0.8), "out of range"),
+        ("abcdef", RecognizerResult("PERSON", True, 3, 0.8), "start must be an integer"),
+        ("abcdef", RecognizerResult("PERSON", 0, False, 0.8), "end must be an integer"),
+        ("abcdef", RecognizerResult("PERSON", 0, "2", 0.8), "end must be an integer"),
+        ("a   b", RecognizerResult("PERSON", 1, 4, 0.8), "non-whitespace"),
+        ("abcdef", RecognizerResult("", 0, 2, 0.8), "entity_type"),
+        ("abcdef", RecognizerResult("PERSON-NUMBER", 0, 2, 0.8), "entity_type"),
+        ("abcdef", RecognizerResult("person", 0, 2, 0.8), "entity_type"),
+    ],
+)
+def test_redact_results_rejects_invalid_result_spans(text, result, match):
+    with pytest.raises(ValueError, match=match):
+        redact_results(text, [result])
+
+
+def test_redact_analyzed_rejects_invalid_result_spans():
+    with pytest.raises(ValueError, match="out of range"):
+        redact_analyzed("abcdef", [RecognizerResult("PERSON", 4, 2, 0.8)])
+
+
+def test_partial_mask_overlap_upgrade_does_not_affect_unrelated_same_type_span():
+    text = "AAAA BBBBCCCCCCCCDD"
+    results = [
+        RecognizerResult("PERSON", 0, 4, 0.8),
+        RecognizerResult("PERSON", 5, 15, 0.9),
+        RecognizerResult("PHONE_NUMBER", 8, 17, 0.8),
+    ]
+    result = redact_results(
+        text,
+        results,
+        {
+            "DEFAULT": OperatorConfig(
+                "mask",
+                {"masking_char": "*", "chars_to_mask": 2, "from_end": False},
+            )
+        },
+    )
+    assert result.text == "**AA " + "*" * 12 + "DD"
+    assert [item.text for item in result.items] == ["**AA", "*" * 12]

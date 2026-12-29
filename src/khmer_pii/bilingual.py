@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from .profiles import build_analyzer
+from .profiles import _validate_text_length, build_analyzer
 from .recognizers import resolve_overlaps
 
 _KHMER_BLOCKS = ((0x1780, 0x17FF), (0x19E0, 0x19FF))
@@ -32,6 +32,7 @@ class BilingualAnalyzer:
     def analyze(self, text: str, entities: list[str] | None = None) -> list:
         if not isinstance(text, str):
             raise TypeError(f"text must be a string, got {type(text).__name__}")
+        _validate_text_length(text)
         if not text.strip():
             return []
 

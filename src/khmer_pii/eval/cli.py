@@ -1,4 +1,4 @@
-"""Command line interface for detection, redaction, demo, and evaluation."""
+"""Command line interface for detection, redaction, pseudonymization, demo, and evaluation."""
 
 from __future__ import annotations
 
@@ -10,12 +10,11 @@ import sys
 from collections.abc import Callable
 from pathlib import Path
 
-import spacy
-from presidio_analyzer import AnalyzerEngine
-from presidio_analyzer.nlp_engine import SpacyNlpEngine
-
+from khmer_pii import profiles as _profiles
+from khmer_pii._fileio import atomic_write_private
 from khmer_pii.demo import serve
-from khmer_pii.engine import MAX_TEXT_LENGTH
+from khmer_pii.profiles import MAX_TEXT_LENGTH
+from khmer_pii.pseudonym import Pseudonymizer
 from khmer_pii.redact import STYLES, build_operators, redact_results
 
 from .metrics import FixtureError, render_table, run_eval
@@ -23,8 +22,38 @@ from .metrics import FixtureError, render_table, run_eval
 PROFILE_CHOICES = ("khmer", "english", "bilingual")
 
 
+def _text_limit() -> int:
+    return min(MAX_TEXT_LENGTH, _profiles.MAX_TEXT_LENGTH)
+
+
+def _check_text_length(text: str) -> None:
+    limit = _text_limit()
+    if len(text) > limit:
+        raise ValueError(f"Text of length {len(text)} exceeds maximum of {limit} characters.")
+
+
 def _read_utf8(path: Path) -> str:
-    return path.read_bytes().decode("utf-8")
+    limit = _text_limit()
+    try:
+        size = path.stat().st_size
+    except OSError:
+        size = None
+    if size is not None and size > limit * 4:
+        raise ValueError(
+            f"Input file is {size} bytes, exceeds maximum of {limit} characters of UTF-8 input."
+        )
+    text = path.read_bytes().decode("utf-8")
+    _check_text_length(text)
+    return text
+
+
+def _write_out(path: Path, data: bytes) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    atomic_write_private(path, data)
+
+
+def _same_path(first: str, second: str) -> bool:
+    return Path(first).resolve() == Path(second).resolve()
 
 
 def _is_too_long_error(exc: Exception) -> bool:
@@ -34,7 +63,7 @@ def _is_too_long_error(exc: Exception) -> bool:
 
 def _analysis_error(exc: Exception) -> str:
     if _is_too_long_error(exc):
-        return f"text is too long for the analyzer (limit {MAX_TEXT_LENGTH} characters)"
+        return f"text is too long for the analyzer (limit {_text_limit()} characters)"
     return str(exc)
 
 
@@ -98,12 +127,18 @@ def _port(value: str) -> int:
     return port
 
 
-def _spacy_engine(model_name: str) -> SpacyNlpEngine:
+def _validate_spacy_model(model_name: str) -> str:
+    try:
+        import spacy
+    except ImportError as exc:
+        raise RuntimeError(
+            "spaCy is not installed. Install it with: pip install 'khmer-pii[english]'"
+        ) from exc
     if not (spacy.util.is_package(model_name) or Path(model_name).exists()):
         raise RuntimeError(
             f"spaCy model {model_name!r} is not installed. Install it first or omit --spacy-model."
         )
-    return SpacyNlpEngine(models=[{"lang_code": "en", "model_name": model_name}])
+    return model_name
 
 
 def _warn(message: str) -> None:
@@ -115,21 +150,28 @@ def _build_runner(profile: str, spacy_model: str | None) -> Callable[[str], list
     from khmer_pii import BilingualAnalyzer, build_analyzer
     from khmer_pii.recognizers import resolve_overlaps
 
+    def bounded(run: Callable[[str], list]) -> Callable[[str], list]:
+        def checked(text: str) -> list:
+            _check_text_length(text)
+            return run(text)
+
+        return checked
+
     if profile == "khmer":
         analyzer = build_analyzer("khmer")
 
         def run_khmer(text: str) -> list:
             return resolve_overlaps(list(analyzer.analyze(text=text, language="km")))
 
-        return run_khmer
+        return bounded(run_khmer)
 
     if profile == "english":
         if spacy_model:
-            engine = _spacy_engine(spacy_model)
-            analyzer = build_analyzer("english", nlp_engine=engine)
+            model_name = _validate_spacy_model(spacy_model)
+            analyzer = build_analyzer("english", spacy_model=model_name)
         else:
             _warn(
-                "no --spacy-model supplied; the English side uses a blank engine, "
+                "no --spacy-model supplied; the English side runs model-free, "
                 "so English PERSON recall is limited"
             )
             analyzer = build_analyzer("english")
@@ -137,21 +179,20 @@ def _build_runner(profile: str, spacy_model: str | None) -> Callable[[str], list
         def run_english(text: str) -> list:
             return resolve_overlaps(list(analyzer.analyze(text=text, language="en")))
 
-        return run_english
+        return bounded(run_english)
 
     # bilingual
     english_analyzer = None
     if spacy_model:
-        english_analyzer = AnalyzerEngine(
-            nlp_engine=_spacy_engine(spacy_model), supported_languages=["en"]
-        )
+        model_name = _validate_spacy_model(spacy_model)
+        english_analyzer = build_analyzer("english", spacy_model=model_name)
     else:
         _warn(
-            "no --spacy-model supplied; the English side uses a blank engine, "
+            "no --spacy-model supplied; the English side runs model-free, "
             "so English PERSON recall is limited"
         )
     bilingual = BilingualAnalyzer(english_analyzer=english_analyzer)
-    return lambda text: bilingual.analyze(text)
+    return bounded(lambda text: bilingual.analyze(text))
 
 
 def _setup_error(exc: Exception) -> int:
@@ -163,7 +204,13 @@ def _detect(args: argparse.Namespace) -> int:
     path = Path(args.path)
     try:
         text = _read_utf8(path)
-    except (OSError, UnicodeDecodeError) as exc:
+    except UnicodeDecodeError as exc:
+        print(f"error: cannot read {path}: {exc}", file=sys.stderr)
+        return 1
+    except ValueError as exc:
+        print(f"error: {_analysis_error(exc)}", file=sys.stderr)
+        return 1
+    except OSError as exc:
         print(f"error: cannot read {path}: {exc}", file=sys.stderr)
         return 1
     try:
@@ -210,7 +257,13 @@ def _redact(args: argparse.Namespace) -> int:
     path = Path(args.path)
     try:
         text = _read_utf8(path)
-    except (OSError, UnicodeDecodeError) as exc:
+    except UnicodeDecodeError as exc:
+        print(f"error: cannot read {path}: {exc}", file=sys.stderr)
+        return 1
+    except ValueError as exc:
+        print(f"error: {_analysis_error(exc)}", file=sys.stderr)
+        return 1
+    except OSError as exc:
         print(f"error: cannot read {path}: {exc}", file=sys.stderr)
         return 1
     try:
@@ -232,13 +285,113 @@ def _redact(args: argparse.Namespace) -> int:
     if args.out:
         out_path = Path(args.out)
         try:
-            out_path.parent.mkdir(parents=True, exist_ok=True)
-            out_path.write_bytes(redacted.text.encode("utf-8"))
+            _write_out(out_path, redacted.text.encode("utf-8"))
         except OSError as exc:
             print(f"error: cannot write {out_path}: {exc}", file=sys.stderr)
             return 1
     else:
         _write_stdout(redacted.text)
+    return 0
+
+
+def _pseudonymize(args: argparse.Namespace) -> int:
+    if args.out and _same_path(args.out, args.vault):
+        print("error: --out must not be the same path as --vault", file=sys.stderr)
+        return 2
+    path = Path(args.path)
+    try:
+        text = _read_utf8(path)
+    except UnicodeDecodeError as exc:
+        print(f"error: cannot read {path}: {exc}", file=sys.stderr)
+        return 1
+    except ValueError as exc:
+        print(f"error: {_analysis_error(exc)}", file=sys.stderr)
+        return 1
+    except OSError as exc:
+        print(f"error: cannot read {path}: {exc}", file=sys.stderr)
+        return 1
+    try:
+        runner = _build_runner(args.profile, args.spacy_model)
+    except (RuntimeError, OSError, ImportError, ValueError) as exc:
+        return _setup_error(exc)
+
+    vault_path = Path(args.vault)
+    if vault_path.exists():
+        try:
+            vault = Pseudonymizer.load(vault_path)
+        except (OSError, ValueError) as exc:
+            print(f"error: cannot load vault {vault_path}: {exc}", file=sys.stderr)
+            return 1
+    else:
+        vault = Pseudonymizer()
+
+    try:
+        results = runner(text)
+        pseudonymized = vault.pseudonymize_results(text, results)
+    except ValueError as exc:
+        print(f"error: {_analysis_error(exc)}", file=sys.stderr)
+        return 1
+    except Exception as exc:  # noqa: BLE001 - clean CLI error
+        print(f"error: pseudonymization failed: {exc}", file=sys.stderr)
+        return 1
+
+    try:
+        vault.save(vault_path)
+    except (OSError, ValueError) as exc:
+        print(f"error: cannot save vault {vault_path}: {exc}", file=sys.stderr)
+        return 1
+
+    if args.out:
+        out_path = Path(args.out)
+        try:
+            _write_out(out_path, pseudonymized.text.encode("utf-8"))
+        except OSError as exc:
+            print(f"error: cannot write {out_path}: {exc}", file=sys.stderr)
+            return 1
+    else:
+        _write_stdout(pseudonymized.text)
+    return 0
+
+
+def _rehydrate(args: argparse.Namespace) -> int:
+    if args.out and _same_path(args.out, args.vault):
+        print("error: --out must not be the same path as --vault", file=sys.stderr)
+        return 2
+    vault_path = Path(args.vault)
+    try:
+        vault = Pseudonymizer.load(vault_path)
+    except (OSError, ValueError) as exc:
+        print(f"error: cannot load vault {vault_path}: {exc}", file=sys.stderr)
+        return 1
+
+    path = Path(args.path)
+    try:
+        text = _read_utf8(path)
+    except UnicodeDecodeError as exc:
+        print(f"error: cannot read {path}: {exc}", file=sys.stderr)
+        return 1
+    except ValueError as exc:
+        print(f"error: {_analysis_error(exc)}", file=sys.stderr)
+        return 1
+    except OSError as exc:
+        print(f"error: cannot read {path}: {exc}", file=sys.stderr)
+        return 1
+
+    try:
+        restored = vault.rehydrate(text)
+    except Exception as exc:  # noqa: BLE001 - clean CLI error
+        print(f"error: rehydration failed: {exc}", file=sys.stderr)
+        return 1
+
+    if args.out:
+        out_path = Path(args.out)
+        try:
+            _write_out(out_path, restored.encode("utf-8"))
+        except OSError as exc:
+            print(f"error: cannot write {out_path}: {exc}", file=sys.stderr)
+            return 1
+    else:
+        _write_stdout(restored)
     return 0
 
 
@@ -255,7 +408,7 @@ def _eval(args: argparse.Namespace) -> int:
     try:
         report = run_eval(args.fixtures_dir, runner, profile=args.profile)
     except FixtureError as exc:
-        print(f"error: {exc}", file=sys.stderr)
+        print(f"error: {_analysis_error(exc)}", file=sys.stderr)
         return 1
     except ValueError as exc:
         print(f"error: {_analysis_error(exc)}", file=sys.stderr)
@@ -269,9 +422,8 @@ def _eval(args: argparse.Namespace) -> int:
     if args.out:
         out_path = Path(args.out)
         try:
-            out_path.parent.mkdir(parents=True, exist_ok=True)
             payload = json.dumps(report, ensure_ascii=False, indent=2) + "\n"
-            out_path.write_bytes(payload.encode("utf-8"))
+            _write_out(out_path, payload.encode("utf-8"))
         except OSError as exc:
             print(f"error: cannot write {out_path}: {exc}", file=sys.stderr)
             return 1
@@ -307,6 +459,32 @@ def build_parser() -> argparse.ArgumentParser:
     )
     redact_parser.add_argument("--out", default=None, help="write redacted text to this path")
     redact_parser.set_defaults(func=_redact)
+
+    pseudonymize_parser = subparsers.add_parser(
+        "pseudonymize", help="replace PII with tokens from a vault"
+    )
+    pseudonymize_parser.add_argument("path", help="path to a UTF-8 text file")
+    pseudonymize_parser.add_argument(
+        "--vault", required=True, help="path to the pseudonymization vault"
+    )
+    pseudonymize_parser.add_argument("--profile", choices=PROFILE_CHOICES, default="khmer")
+    pseudonymize_parser.add_argument(
+        "--spacy-model", default=None, help="English spaCy model name or path"
+    )
+    pseudonymize_parser.add_argument(
+        "--out", default=None, help="write pseudonymized text to this path"
+    )
+    pseudonymize_parser.set_defaults(func=_pseudonymize)
+
+    rehydrate_parser = subparsers.add_parser(
+        "rehydrate", help="restore text from tokens in a vault"
+    )
+    rehydrate_parser.add_argument("path", help="path to a UTF-8 text file")
+    rehydrate_parser.add_argument(
+        "--vault", required=True, help="path to the pseudonymization vault"
+    )
+    rehydrate_parser.add_argument("--out", default=None, help="write restored text to this path")
+    rehydrate_parser.set_defaults(func=_rehydrate)
 
     demo = subparsers.add_parser("demo", help="start the local browser demo")
     demo.add_argument(

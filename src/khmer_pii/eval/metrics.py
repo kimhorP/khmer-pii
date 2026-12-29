@@ -7,6 +7,8 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
+from .. import profiles
+
 GROUPS = ("km", "mixed", "en", "negative")
 KNOWN_TYPES = (
     "PERSON",
@@ -16,6 +18,7 @@ KNOWN_TYPES = (
     "KH_NATIONAL_ID",
     "KH_BANK_ACCOUNT",
     "KH_PASSPORT",
+    "DATE_OF_BIRTH",
 )
 
 
@@ -61,10 +64,24 @@ def load_fixtures(fixtures_dir: str | Path) -> FixtureSet:
             group in GROUPS,
             f"{path}: fixture must live under one of {', '.join(GROUPS)}/",
         )
+        limit = profiles.MAX_TEXT_LENGTH
         try:
-            texts[relative] = path.read_text(encoding="utf-8")
+            size = path.stat().st_size
+        except OSError:
+            size = None
+        _require(
+            size is None or size <= limit * 4,
+            f"{path}: file size exceeds maximum analyzer input ({limit} characters)",
+        )
+        try:
+            text = path.read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError) as exc:
             raise FixtureError(f"{path}: cannot read fixture: {exc}") from exc
+        try:
+            profiles._validate_text_length(text)
+        except ValueError as exc:
+            raise FixtureError(f"{path}: {exc}") from exc
+        texts[relative] = text
         fixtures.append(relative)
         group_of[relative] = group
 

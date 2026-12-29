@@ -1,15 +1,13 @@
 import re
 
-from presidio_analyzer import RecognizerResult
-
-from khmer_pii import analyze
+from khmer_pii import RecognizerResult, analyze
 from khmer_pii.bilingual import BilingualAnalyzer, build_latin_view
 
 KHMER_CLASS = re.compile(r"[\u1780-\u17ff\u19e0-\u19ff]")
 
 
 class FakeEnglishAnalyzer:
-    """Stand-in for an English Presidio analyzer with a tiny Latin-name NER."""
+    """Stand-in for an English analyzer with a tiny Latin-name NER."""
 
     def __init__(self):
         self.seen_texts: list[str] = []

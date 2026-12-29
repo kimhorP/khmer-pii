@@ -1,7 +1,6 @@
 import time
 
-from presidio_analyzer import RecognizerResult
-
+from khmer_pii import RecognizerResult
 from khmer_pii.recognizers.base import (
     KhmerRegexRecognizer,
     digit_group_fields,
