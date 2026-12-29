@@ -117,6 +117,18 @@ Vault tokens must match `<ENTITY_TYPE_xxxxxxxx>`: `ENTITY_TYPE` is an uppercase 
 
 `Pseudonymizer`, `pseudonymize`, and `rehydrate` are exported from `khmer_pii`. See [Python API](https://github.com/kimhorP/khmer-pii/blob/main/docs/api.md) for result metadata, signatures, the pseudonymization API, operator and parameter rules, overlap rules, and the exported names.
 
+## Local demo
+
+Run the built-in local browser demo:
+
+```bash
+khmer-pii demo
+```
+
+It serves `http://127.0.0.1:8000/` and opens your browser. Use `--port PORT` to choose another port (`--port 0` picks a free port and prints the chosen URL) and `--no-browser` to skip opening a browser. Press Ctrl+C to stop.
+
+The demo runs the `khmer`, `english`, and model-free `bilingual` profiles with the `placeholder`, `redact`, and `mask` styles. It is one-way and never reads or writes a vault. It binds `127.0.0.1` only, has no authentication, and does not log or send pasted text anywhere. Do not expose it beyond loopback. See the [CLI reference](https://github.com/kimhorP/khmer-pii/blob/main/docs/cli.md) for demo endpoints and security properties.
+
 ## Analyzer builder
 
 `build_analyzer(profile="khmer", spacy_model=None)` returns an `AnalyzerEngine` for the `khmer` or `english` profile. The `bilingual` profile raises `ValueError` pointing to `build_bilingual_analyzer()`. The `spacy_model` argument enables optional spaCy English NER in the `english` profile and requires the `[english]` extra and an installed model.
