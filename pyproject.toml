@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "khmer-pii"
-version = "0.2.0"
+version = "0.2.1"
 description = "Redact and pseudonymize Khmer PII before text goes to an LLM or agent"
 readme = "README.md"
 license = "MIT"
