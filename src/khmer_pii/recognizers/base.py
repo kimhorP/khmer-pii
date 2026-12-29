@@ -14,7 +14,8 @@ from functools import lru_cache
 from importlib import resources
 from typing import NamedTuple
 
-from presidio_analyzer import AnalysisExplanation, EntityRecognizer, RecognizerResult
+from ..analyzer import EntityRecognizer
+from ..results import AnalysisExplanation, RecognizerResult
 
 # Khmer digits U+17E0..U+17E9 map to ASCII digits.
 _DIGIT_MAP = {chr(0x17E0 + offset): str(offset) for offset in range(10)}
@@ -272,8 +273,8 @@ class KhmerBaseRecognizer(EntityRecognizer):
         self.conflicting_context = [term.lower() for term in (conflicting_context or [])]
         super().__init__(
             supported_entities=[self.ENTITY_TYPE],
-            name=name,
             supported_language=supported_language,
+            name=name or type(self).__name__,
             version=version,
             context=list(positive_context or []),
         )
@@ -313,8 +314,8 @@ class KhmerBaseRecognizer(EntityRecognizer):
             "context_hit": context_hit_flag,
             "conflict_hit": conflict_hit,
             "language": self.supported_language,
-            # Context is scored inside the recognizer; stop Presidio's default
-            # lemma-based enhancer from boosting the same match twice.
+            # Context is scored inside the recognizer; keep the compatibility
+            # metadata flag so consumers do not boost the same match twice.
             RecognizerResult.IS_SCORE_ENHANCED_BY_CONTEXT_KEY: True,
         }
         if extra:

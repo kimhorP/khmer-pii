@@ -2,8 +2,8 @@ import json
 from pathlib import Path
 
 import pytest
-from presidio_analyzer import RecognizerResult
 
+from khmer_pii import RecognizerResult
 from khmer_pii.eval.metrics import (
     FixtureError,
     FixtureSet,

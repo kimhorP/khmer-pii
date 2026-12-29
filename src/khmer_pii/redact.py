@@ -1,29 +1,69 @@
-"""Redaction built on Presidio's anonymizer and the pack's analyzers."""
+"""Redaction built on the pack's analyzers and result types."""
 
 from __future__ import annotations
 
 import copy
-import inspect
+import re
 import sys
-
-from presidio_anonymizer import AnonymizerEngine
-from presidio_anonymizer.entities import EngineResult, OperatorConfig
 
 from .profiles import analyze
 from .recognizers import resolve_overlaps
-
-_ANONYMIZE_SUPPORTS_MERGE_FLAG = (
-    "merge_entities_with_spaces" in inspect.signature(AnonymizerEngine.anonymize).parameters
-)
+from .results import EngineResult, OperatorConfig, OperatorResult
 
 STYLES = ("placeholder", "redact", "mask")
 _MASK_PARAMS = {"masking_char": "*", "chars_to_mask": sys.maxsize, "from_end": False}
+_ENTITY_TYPE_RE = re.compile(r"^[A-Z][A-Z0-9_]*$")
+
+
+def _validate_results(text: str, results: list) -> None:
+    """Reject malformed result spans before any operator or vault writes."""
+    for result in results:
+        entity_type = getattr(result, "entity_type", None)
+        if not isinstance(entity_type, str) or _ENTITY_TYPE_RE.fullmatch(entity_type) is None:
+            raise ValueError(
+                f"Invalid entity_type {entity_type!r} in result; "
+                "expected an uppercase identifier matching ^[A-Z][A-Z0-9_]*$."
+            )
+        start = getattr(result, "start", None)
+        end = getattr(result, "end", None)
+        if isinstance(start, bool) or not isinstance(start, int):
+            raise ValueError(  # noqa: TRY004 - result validation errors are ValueErrors
+                f"Result span start must be an integer, got {start!r}."
+            )
+        if isinstance(end, bool) or not isinstance(end, int):
+            raise ValueError(  # noqa: TRY004 - result validation errors are ValueErrors
+                f"Result span end must be an integer, got {end!r}."
+            )
+        if not (0 <= start < end <= len(text)):
+            raise ValueError(
+                f"Result span [{start}, {end}) is out of range for text of length {len(text)}."
+            )
+        if not text[start:end].strip():
+            raise ValueError(f"Result span [{start}, {end}) must contain non-whitespace text.")
+        metadata = getattr(result, "recognition_metadata", None)
+        if metadata is not None:
+            competing_types = metadata.get("competing_types")
+            if competing_types is not None:
+                if not isinstance(competing_types, (list, tuple)):
+                    raise ValueError(
+                        f"Invalid competing_types {competing_types!r} in result; "
+                        "expected a list of entity types."
+                    )
+                for competing_type in competing_types:
+                    if (
+                        not isinstance(competing_type, str)
+                        or _ENTITY_TYPE_RE.fullmatch(competing_type) is None
+                    ):
+                        raise ValueError(
+                            f"Invalid competing type {competing_type!r} in result; "
+                            "expected an uppercase identifier matching ^[A-Z][A-Z0-9_]*$."
+                        )
 
 
 def build_operators(
     style: str = "placeholder", placeholder: str | None = None
 ) -> dict[str, OperatorConfig]:
-    """Map a CLI or demo style name to Presidio operator configuration.
+    """Map a CLI or demo style name to operator configuration.
 
     ``placeholder`` replaces spans with ``<ENTITY_TYPE>``, or with ``placeholder``
     for every entity when supplied. ``redact`` removes spans and ``mask`` replaces
@@ -70,11 +110,9 @@ def _operator_rank(config: OperatorConfig, span_length: int) -> tuple[int, int]:
         return (1, 1)
     if name == "custom":
         return (1, 2)
-    if name in {"hash", "encrypt", "surrogate_ahds"}:
-        return (1, 2)
     if name == "redact":
         return (1, 4)
-    return (1, 2)
+    raise ValueError(f"Unsupported operator {name!r}.")
 
 
 def _full_mask_config(config: OperatorConfig) -> OperatorConfig:
@@ -124,14 +162,14 @@ def _resolve_operator_conflicts(
 ) -> tuple[list, dict[str, OperatorConfig]]:
     """Collapse overlapping results using the strictest applicable operator.
 
-    Presidio suppresses contained or tied spans before applying operators. With a
-    mixed operator map that can let a ``keep`` span hide a ``redact`` or ``mask``
-    span, leaving PII exposed. For any connected group of overlapping spans, this
-    applies the strictest operator to the union span instead. Distinct operators
-    of equal protection rank over the same overlap raise ``ValueError`` because
-    the intended output is ambiguous. Partial masks are upgraded to full masks
-    when selected for an overlap, and overlapping custom operators are rejected
-    because their coverage cannot be guaranteed.
+    Overlapping spans only change behavior with a mixed operator map, where a
+    ``keep`` span could hide a ``redact`` or ``mask`` span and leave PII exposed.
+    For any connected group of overlapping spans, this applies the strictest
+    operator to the union span instead. Distinct operators of equal protection
+    rank over the same overlap raise ``ValueError`` because the intended output
+    is ambiguous. Partial masks are upgraded to full masks when selected for an
+    overlap, and overlapping custom operators are rejected because their
+    coverage cannot be guaranteed.
     """
     entries = [(result, _entry_types(result)) for result in results]
     ordered = sorted(
@@ -163,7 +201,7 @@ def _resolve_operator_conflicts(
         components.append(current)
 
     resolved: list = []
-    overrides: dict[str, OperatorConfig] = {}
+    overrides: dict[int, OperatorConfig] = {}
     for component in components:
         union_start = min(result.start for result, _ in component)
         union_end = max(result.end for result, _ in component)
@@ -207,18 +245,18 @@ def _resolve_operator_conflicts(
 
         chosen_type = _choose_component_entity(component, top_types)
         chosen_config = result_types[chosen_type]
+        upgraded_config: OperatorConfig | None = None
         if (
             is_overlap
             and chosen_config.operator_name == "mask"
             and not _mask_covers_span(chosen_config, union_length)
         ):
-            chosen_config = _full_mask_config(chosen_config)
-            overrides[chosen_type] = chosen_config
+            upgraded_config = _full_mask_config(chosen_config)
 
         if (
             len(component) == 1
             and chosen_type == component[0][0].entity_type
-            and chosen_type not in overrides
+            and upgraded_config is None
         ):
             resolved.append(component[0][0])
             continue
@@ -248,90 +286,117 @@ def _resolve_operator_conflicts(
         else:
             metadata.pop("competing_types", None)
         merged.recognition_metadata = metadata
+        if upgraded_config is not None:
+            overrides[id(merged)] = upgraded_config
         resolved.append(merged)
 
     resolved.sort(key=lambda item: (item.start, item.end, -float(item.score), item.entity_type))
     return resolved, overrides
 
 
+def _resolve_spans(
+    results: list,
+    operators: dict[str, OperatorConfig] | None,
+) -> tuple[list, dict[str, OperatorConfig], dict[int, OperatorConfig]]:
+    """Resolve overlaps and operator conflicts into non-overlapping spans."""
+    prepared = resolve_overlaps(list(results))
+    effective_operators = operators if operators else {"DEFAULT": OperatorConfig("replace")}
+    prepared, overrides = _resolve_operator_conflicts(prepared, effective_operators)
+    return prepared, effective_operators, overrides
+
+
 def _prepare_with_operators(
     results: list,
     operators: dict[str, OperatorConfig] | None,
-) -> tuple[list, dict[str, OperatorConfig] | None]:
-    prepared = resolve_overlaps(list(results))
-    effective_operators = operators
-    if operators:
-        prepared, overrides = _resolve_operator_conflicts(prepared, operators)
-        if overrides:
-            effective_operators = dict(operators)
-            effective_operators.update(overrides)
-    return prepared, effective_operators
+) -> tuple[list, dict[str, OperatorConfig]]:
+    return _resolve_spans(results, operators)
 
 
-def _config_with_entity_placeholder(config: OperatorConfig, entity_type: str) -> OperatorConfig:
-    if config.operator_name == "replace" and not (config.params or {}).get("new_value"):
-        return OperatorConfig("replace", {"new_value": f"<{entity_type}>"})
-    return config
+def _apply_mask(span_text: str, params: dict) -> str:
+    masking_char = params.get("masking_char")
+    if not isinstance(masking_char, str) or len(masking_char) != 1:
+        raise ValueError("mask operator requires masking_char to be a one-character string.")
+    chars_to_mask = params.get("chars_to_mask")
+    if not isinstance(chars_to_mask, int) or isinstance(chars_to_mask, bool):
+        raise ValueError(  # noqa: TRY004 - operator config errors are ValueErrors
+            "mask operator requires chars_to_mask to be an integer."
+        )
+    from_end = params.get("from_end")
+    if not isinstance(from_end, bool):
+        raise ValueError(  # noqa: TRY004 - operator config errors are ValueErrors
+            "mask operator requires from_end to be a boolean."
+        )
+
+    count = max(0, min(chars_to_mask, len(span_text)))
+    if count == 0:
+        return span_text
+    if from_end:
+        return span_text[: len(span_text) - count] + masking_char * count
+    return masking_char * count + span_text[count:]
 
 
-def _anonymize_without_merge_flag(
-    engine: AnonymizerEngine,
+def _apply_operator(config: OperatorConfig, span_text: str, entity_type: str) -> str:
+    name = config.operator_name
+    params = config.params or {}
+    if name == "replace":
+        new_value = params.get("new_value")
+        if new_value:
+            if not isinstance(new_value, str):
+                raise ValueError("replace operator requires new_value to be a string.")
+            return new_value
+        return f"<{entity_type}>"
+    if name == "redact":
+        return ""
+    if name == "mask":
+        return _apply_mask(span_text, params)
+    if name == "keep":
+        return span_text
+    if name == "custom":
+        func = params.get("lambda")
+        if not callable(func):
+            raise ValueError("custom operator requires a callable 'lambda' parameter.")
+        replacement = func(span_text)
+        if not isinstance(replacement, str):
+            raise ValueError("custom operator must return a string.")
+        return replacement
+    raise ValueError(f"Unsupported operator {name!r}.")
+
+
+def _apply_operators(
     text: str,
     results: list,
-    operators: dict[str, OperatorConfig] | None,
+    operators: dict[str, OperatorConfig],
+    overrides: dict[int, OperatorConfig] | None = None,
 ) -> EngineResult:
-    """Emulate ``merge_entities_with_spaces=False`` on older anonymizer releases.
-
-    Presidio anonymizer 2.2 releases before the flag existed always merged
-    adjacent same-type spans separated by spaces. Unique temporary entity types
-    prevent that merge while preserving placeholders and operators.
-    """
-    if not results:
-        return engine.anonymize(text=text, analyzer_results=[], operators=operators)
-
-    mapped_operators: dict[str, OperatorConfig] = {}
-    original_types: dict[str, str] = {}
-    transformed = []
-    for index, result in enumerate(results):
-        original_type = result.entity_type
-        synthetic_type = f"{original_type}__khmer_pii_{index}"
-        original_types[synthetic_type] = original_type
-        if operators:
-            config = _operator_config(original_type, operators)
-            config = _config_with_entity_placeholder(config, original_type)
-        else:
-            config = OperatorConfig("replace", {"new_value": f"<{original_type}>"})
-        mapped_operators[synthetic_type] = config
-        item = copy.copy(result)
-        item.entity_type = synthetic_type
-        transformed.append(item)
-
-    engine_result = engine.anonymize(
-        text=text,
-        analyzer_results=transformed,
-        operators=mapped_operators,
-    )
-    for item in engine_result.items:
-        original_type = original_types.get(item.entity_type)
-        if original_type is not None:
-            item.entity_type = original_type
-    return engine_result
-
-
-def _anonymize(
-    text: str,
-    results: list,
-    operators: dict[str, OperatorConfig] | None = None,
-) -> EngineResult:
-    engine = AnonymizerEngine()
-    if not _ANONYMIZE_SUPPORTS_MERGE_FLAG:
-        return _anonymize_without_merge_flag(engine, text, results, operators)
-    return engine.anonymize(
-        text=text,
-        analyzer_results=results,
-        operators=operators,
-        merge_entities_with_spaces=False,
-    )
+    parts: list[str] = []
+    items: list[OperatorResult] = []
+    cursor = 0
+    output_length = 0
+    for result in sorted(results, key=lambda item: (item.start, item.end)):
+        unchanged = text[cursor : result.start]
+        parts.append(unchanged)
+        output_length += len(unchanged)
+        span_text = text[result.start : result.end]
+        config = overrides.get(id(result)) if overrides else None
+        if config is None:
+            config = _operator_config(result.entity_type, operators)
+        replacement = _apply_operator(config, span_text, result.entity_type)
+        item_start = output_length
+        parts.append(replacement)
+        output_length += len(replacement)
+        items.append(
+            OperatorResult(
+                start=item_start,
+                end=output_length,
+                entity_type=result.entity_type,
+                text=replacement,
+                operator=config.operator_name,
+                score=float(result.score) if result.score is not None else None,
+            )
+        )
+        cursor = result.end
+    parts.append(text[cursor:])
+    return EngineResult(text="".join(parts), items=items)
 
 
 def redact_results(
@@ -340,8 +405,10 @@ def redact_results(
     operators: dict[str, OperatorConfig] | None = None,
 ) -> EngineResult:
     """Anonymize already-detected analyzer results."""
-    prepared, effective_operators = _prepare_with_operators(results, operators)
-    return _anonymize(text, prepared, effective_operators)
+    result_list = list(results)
+    _validate_results(text, result_list)
+    prepared, effective_operators, overrides = _resolve_spans(result_list, operators)
+    return _apply_operators(text, prepared, effective_operators, overrides)
 
 
 def redact_analyzed(
@@ -350,8 +417,10 @@ def redact_analyzed(
     operators: dict[str, OperatorConfig] | None = None,
 ) -> tuple[EngineResult, list]:
     """Anonymize precomputed results and return the spans that were applied."""
-    prepared, effective_operators = _prepare_with_operators(results, operators)
-    return _anonymize(text, prepared, effective_operators), prepared
+    result_list = list(results)
+    _validate_results(text, result_list)
+    prepared, effective_operators, overrides = _resolve_spans(result_list, operators)
+    return _apply_operators(text, prepared, effective_operators, overrides), prepared
 
 
 def redact(
@@ -361,10 +430,10 @@ def redact(
     operators: dict[str, OperatorConfig] | None = None,
     english_analyzer=None,
 ) -> EngineResult:
-    """Detect and redact PII in ``text``, returning a Presidio ``EngineResult``.
+    """Detect and redact PII in ``text``, returning an ``EngineResult``.
 
     With ``operators=None`` each span is replaced with ``<ENTITY_TYPE>``. Pass
-    Presidio ``OperatorConfig`` values for custom replacement, redaction, or masking.
+    ``OperatorConfig`` values for custom replacement, redaction, or masking.
     """
     results = analyze(
         text,

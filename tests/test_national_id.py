@@ -210,9 +210,7 @@ def test_national_id_five_group_9_and_10_digit_formats(text, expected):
 
 
 def test_national_id_zero_prefixed_five_group_with_context_redacts_as_nid():
-    from presidio_anonymizer.entities import OperatorConfig
-
-    from khmer_pii import redact
+    from khmer_pii import OperatorConfig, redact
 
     text = "អត្តសញ្ញាណប័ណ្ណលេខ 01 23 45 67 89"
     result = redact(

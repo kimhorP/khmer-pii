@@ -6,9 +6,8 @@ import urllib.error
 import urllib.request
 
 import pytest
-from presidio_analyzer import RecognizerResult
 
-from khmer_pii import demo
+from khmer_pii import RecognizerResult, demo
 from khmer_pii.demo import create_server, handle_redact_request, load_demo_html
 
 TEXT = "លោក សុខ ដារា ទូរសព្ទ 012 345 678"

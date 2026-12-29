@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-from presidio_analyzer import AnalyzerEngine, RecognizerRegistry
-
-from .engine import BlankEnglishNlpEngine, KhmerNlpEngine, NoOpContextAwareEnhancer
+from .analyzer import MAX_TEXT_LENGTH, AnalyzerEngine, RecognizerRegistry
 from .recognizers import (
     KhmerAddressRecognizer,
     KhmerBankAccountRecognizer,
+    KhmerDateOfBirthRecognizer,
     KhmerNationalIdRecognizer,
     KhmerPassportRecognizer,
     KhmerPersonRecognizer,
@@ -15,9 +14,17 @@ from .recognizers import (
     resolve_overlaps,
 )
 from .recognizers.email import KhmerEmailRecognizer
+from .recognizers.spacy_ner import SpacyNerRecognizer
 
 PROFILES = ("khmer", "english", "bilingual")
 _LANGUAGE_BY_PROFILE = {"khmer": "km", "english": "en"}
+
+
+def _validate_text_length(text: str) -> None:
+    if len(text) > MAX_TEXT_LENGTH:
+        raise ValueError(
+            f"Text of length {len(text)} exceeds maximum of {MAX_TEXT_LENGTH} characters."
+        )
 
 
 def _validate_profile(profile: str) -> None:
@@ -41,14 +48,15 @@ def get_recognizers(profile: str = "khmer") -> list:
         KhmerBankAccountRecognizer(supported_language=language),
         KhmerPassportRecognizer(supported_language=language),
         KhmerAddressRecognizer(supported_language=language),
+        KhmerDateOfBirthRecognizer(supported_language=language),
     ]
     if profile == "khmer":
         recognizers.append(KhmerPersonRecognizer(supported_language=language))
     return recognizers
 
 
-def build_analyzer(profile: str = "khmer", nlp_engine=None) -> AnalyzerEngine:
-    """Build a Presidio ``AnalyzerEngine`` for the requested profile."""
+def build_analyzer(profile: str = "khmer", spacy_model: str | None = None) -> AnalyzerEngine:
+    """Build an ``AnalyzerEngine`` for the requested profile."""
     if profile == "bilingual":
         raise ValueError(
             "The bilingual profile is not a single AnalyzerEngine; "
@@ -57,29 +65,17 @@ def build_analyzer(profile: str = "khmer", nlp_engine=None) -> AnalyzerEngine:
     _validate_profile(profile)
 
     if profile == "khmer":
-        engine = nlp_engine if nlp_engine is not None else KhmerNlpEngine()
         recognizers = get_recognizers("khmer")
         recognizers.append(KhmerEmailRecognizer(supported_language="km"))
         registry = RecognizerRegistry(recognizers=recognizers, supported_languages=["km"])
-        return AnalyzerEngine(
-            registry=registry,
-            nlp_engine=engine,
-            supported_languages=["km"],
-            context_aware_enhancer=NoOpContextAwareEnhancer(),
-        )
+        return AnalyzerEngine(registry=registry, supported_languages=["km"])
 
-    # English profile: pack structured recognizers registered for "en".
-    if nlp_engine is not None:
-        analyzer = AnalyzerEngine(nlp_engine=nlp_engine, supported_languages=["en"])
-    else:
-        analyzer = AnalyzerEngine(
-            nlp_engine=BlankEnglishNlpEngine(),
-            supported_languages=["en"],
-            context_aware_enhancer=NoOpContextAwareEnhancer(),
-        )
-    for recognizer in get_recognizers("english"):
-        analyzer.registry.add_recognizer(recognizer)
-    return analyzer
+    recognizers = get_recognizers("english")
+    recognizers.append(KhmerEmailRecognizer(supported_language="en"))
+    if spacy_model is not None:
+        recognizers.append(SpacyNerRecognizer(model=spacy_model))
+    registry = RecognizerRegistry(recognizers=recognizers, supported_languages=["en"])
+    return AnalyzerEngine(registry=registry, supported_languages=["en"])
 
 
 def build_bilingual_analyzer(english_analyzer=None):
@@ -99,6 +95,7 @@ def analyze(
     _validate_profile(profile)
     if not isinstance(text, str):
         raise TypeError(f"text must be a string, got {type(text).__name__}")
+    _validate_text_length(text)
     if not text.strip():
         return []
 

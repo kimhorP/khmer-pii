@@ -31,6 +31,11 @@
 {"fixture": "km/10_email_notice.txt", "type": "EMAIL_ADDRESS", "start": 12, "end": 34, "value": "support.kh@example.org"}
 {"fixture": "km/10_email_notice.txt", "type": "KH_NATIONAL_ID", "start": 55, "end": 65, "value": "០១២៣៤៥៦៧៨៩"}
 {"fixture": "km/10_email_notice.txt", "type": "PERSON", "start": 71, "end": 84, "value": "កែវ សីហារិទ្ធ"}
+{"fixture": "km/11_dob_form.txt", "type": "PERSON", "start": 30, "end": 38, "value": "ជ័យ សុភា"}
+{"fixture": "km/11_dob_form.txt", "type": "DATE_OF_BIRTH", "start": 56, "end": 66, "value": "០៥/០៣/១៩៩០"}
+{"fixture": "km/11_dob_form.txt", "type": "KH_NATIONAL_ID", "start": 86, "end": 95, "value": "០២៣៤៥៦៧៨៩"}
+{"fixture": "km/11_dob_form.txt", "type": "PHONE_NUMBER", "start": 108, "end": 119, "value": "012 345 678"}
+{"fixture": "km/11_dob_form.txt", "type": "ADDRESS", "start": 130, "end": 167, "value": "ភូមិដឹងកុក សង្កាត់វត្តភ្នំ ខណ្ឌដូនពេញ"}
 {"fixture": "mixed/01_memo.txt", "type": "PERSON", "start": 15, "end": 23, "value": "សុខ ដារា"}
 {"fixture": "mixed/01_memo.txt", "type": "PERSON", "start": 25, "end": 33, "value": "Dara Sok"}
 {"fixture": "mixed/01_memo.txt", "type": "KH_NATIONAL_ID", "start": 46, "end": 55, "value": "០២៣៤៥៦៧៨៩"}
@@ -71,3 +76,10 @@
 {"fixture": "en/05_shipping.txt", "type": "KH_PASSPORT", "start": 59, "end": 67, "value": "B1234567"}
 {"fixture": "en/05_shipping.txt", "type": "KH_BANK_ACCOUNT", "start": 82, "end": 96, "value": "44556677889900"}
 {"fixture": "en/05_shipping.txt", "type": "EMAIL_ADDRESS", "start": 104, "end": 119, "value": "ops@example.org"}
+{"fixture": "en/06_dob_form.txt", "type": "DATE_OF_BIRTH", "start": 32, "end": 42, "value": "05/03/1990"}
+{"fixture": "en/06_dob_form.txt", "type": "KH_PASSPORT", "start": 53, "end": 61, "value": "P1234567"}
+{"fixture": "en/06_dob_form.txt", "type": "KH_NATIONAL_ID", "start": 75, "end": 84, "value": "023456789"}
+{"fixture": "en/06_dob_form.txt", "type": "KH_BANK_ACCOUNT", "start": 99, "end": 111, "value": "001234567890"}
+{"fixture": "en/06_dob_form.txt", "type": "PHONE_NUMBER", "start": 119, "end": 134, "value": "+855 12 345 678"}
+{"fixture": "en/06_dob_form.txt", "type": "EMAIL_ADDRESS", "start": 142, "end": 162, "value": "dara.sok@example.com"}
+{"fixture": "en/07_multiline_dob.txt", "type": "DATE_OF_BIRTH", "start": 5, "end": 15, "value": "05/03/1990"}
