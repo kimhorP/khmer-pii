@@ -3,50 +3,38 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>khmer-pii redaction demo</title>
+<meta name="color-scheme" content="light">
+<title>Khmer-PII</title>
 <style>
   :root {
-    color-scheme: light dark;
-    --bg: #f2f5f5;
-    --surface: #fbfcfc;
-    --surface-2: #edf2f1;
-    --text: #111817;
-    --muted: #52605d;
-    --border: #d3dddb;
-    --accent: #0f766e;
-    --accent-hover: #0b5f59;
-    --accent-text: #f7fbfa;
-    --danger: #a51d12;
-    --danger-bg: #fef3f2;
-    --danger-border: #f4c7c2;
+    color-scheme: light;
+    --bg: #f4f6f4;
+    --surface: #fcfdfc;
+    --surface-2: #f6f8f7;
+    --text: #111917;
+    --text-soft: #2b3834;
+    --muted: #53615d;
+    --border: #dde4e1;
+    --border-strong: #c6d2ce;
+    --accent: #0d6b62;
+    --accent-hover: #095850;
+    --accent-soft: rgba(13, 107, 98, 0.08);
+    --accent-ring: rgba(13, 107, 98, 0.22);
+    --accent-text: #f6fbf9;
+    --danger: #9c1c12;
+    --danger-bg: #fdf3f2;
+    --danger-border: #f0c8c3;
     --warning: #6b4500;
-    --warning-bg: #fef7e6;
-    --warning-border: #f0d08a;
-    --radius: 12px;
-    --shadow: 0 1px 2px rgba(17, 24, 23, 0.06), 0 16px 40px rgba(17, 24, 23, 0.06);
-    --font: "Segoe UI", system-ui, -apple-system, "Noto Sans", "Khmer OS System", sans-serif;
+    --warning-bg: #fdf8e9;
+    --warning-border: #ecd8a4;
+    /* Radius rule: panels 20px, fields and rows 12px, buttons pill. */
+    --radius-panel: 20px;
+    --radius-control: 12px;
+    --radius-pill: 999px;
+    --shadow-panel: 0 1px 2px rgba(15, 40, 35, 0.04), 0 24px 60px -34px rgba(15, 40, 35, 0.22);
+    --shadow-primary: 0 1px 2px rgba(13, 107, 98, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+    --font: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", "Khmer OS System", sans-serif;
     --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
-  }
-
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --bg: #0c1211;
-      --surface: #121a18;
-      --surface-2: #1a2523;
-      --text: #e7efed;
-      --muted: #a2b3af;
-      --border: #283632;
-      --accent: #5eead4;
-      --accent-hover: #99f6e4;
-      --accent-text: #04211d;
-      --danger: #fda29b;
-      --danger-bg: #2a1412;
-      --danger-border: #5a2420;
-      --warning: #f3d9a4;
-      --warning-bg: #2a2210;
-      --warning-border: #5c4a22;
-      --shadow: 0 1px 2px rgba(0, 0, 0, 0.35), 0 16px 40px rgba(0, 0, 0, 0.28);
-    }
   }
 
   *,
@@ -66,67 +54,80 @@
   body {
     margin: 0;
     min-height: 100dvh;
-    background: var(--bg);
+    background-color: var(--bg);
+    background-image:
+      radial-gradient(900px 520px at 8% -8%, rgba(13, 107, 98, 0.08), transparent 62%),
+      radial-gradient(720px 440px at 96% 2%, rgba(17, 25, 23, 0.045), transparent 58%);
+    background-repeat: no-repeat;
     color: var(--text);
     font-family: var(--font);
     line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
   }
 
   .page {
-    width: min(1180px, 100%);
+    width: min(1400px, 100%);
     margin: 0 auto;
-    padding: 3rem 1.25rem 4rem;
+    padding: clamp(2.25rem, 5vw, 4.5rem) 1.25rem 5rem;
   }
 
   .masthead {
-    max-width: 720px;
-    margin-bottom: 2rem;
-  }
-
-  .wordmark {
-    margin: 0 0 0.75rem;
-    font-family: var(--mono);
-    font-size: 0.85rem;
-    font-weight: 700;
-    letter-spacing: 0.08em;
-    color: var(--accent);
+    max-width: 760px;
   }
 
   h1 {
     margin: 0;
-    font-size: clamp(1.85rem, 3.4vw, 2.6rem);
-    line-height: 1.1;
-    letter-spacing: -0.03em;
+    font-size: clamp(2.1rem, 5vw, 3.5rem);
+    line-height: 1.04;
+    letter-spacing: -0.035em;
     font-weight: 700;
+    text-wrap: balance;
+  }
+
+  .hl {
+    color: var(--accent);
   }
 
   .lede {
-    margin: 0.85rem 0 0;
-    max-width: 62ch;
+    margin: 1rem 0 0;
+    max-width: 56ch;
     color: var(--muted);
-    font-size: 1rem;
+    font-size: 1.02rem;
+    line-height: 1.6;
   }
 
   .workspace {
     display: grid;
-    grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+    grid-template-columns: minmax(0, 1fr) minmax(300px, 340px);
     gap: 1.25rem;
     align-items: start;
+    margin-top: clamp(2rem, 4vw, 3rem);
+  }
+
+  .stack {
+    display: grid;
+    gap: 1.25rem;
+    min-width: 0;
+  }
+
+  .detections-panel {
+    position: sticky;
+    top: 1rem;
   }
 
   .panel {
     background: var(--surface);
     border: 1px solid var(--border);
-    border-radius: var(--radius);
-    padding: 1.25rem;
-    box-shadow: var(--shadow);
+    border-radius: var(--radius-panel);
+    padding: clamp(1.15rem, 2vw, 1.6rem);
+    box-shadow: var(--shadow-panel);
   }
 
   .panel h2 {
     margin: 0;
     font-size: 0.95rem;
     font-weight: 700;
-    letter-spacing: 0.01em;
+    letter-spacing: -0.005em;
   }
 
   .panel-head {
@@ -134,23 +135,36 @@
     align-items: center;
     justify-content: space-between;
     gap: 0.75rem;
-    margin-bottom: 0.75rem;
+    margin-bottom: 0.85rem;
   }
 
   .input-panel h2 {
-    margin-bottom: 0.9rem;
+    margin-bottom: 1rem;
   }
 
   .field {
     display: flex;
     flex-direction: column;
-    gap: 0.35rem;
-    margin-bottom: 0.95rem;
+    gap: 0.4rem;
+    margin-bottom: 1rem;
+  }
+
+  .controls {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+    gap: 0.85rem;
+    margin-bottom: 1rem;
+  }
+
+  .controls .field {
+    margin-bottom: 0;
   }
 
   label {
-    font-size: 0.88rem;
+    font-size: 0.84rem;
     font-weight: 600;
+    letter-spacing: 0.005em;
+    color: var(--text-soft);
   }
 
   textarea,
@@ -158,17 +172,29 @@
   select {
     width: 100%;
     min-width: 0;
-    padding: 0.7rem 0.8rem;
+    padding: 0.78rem 0.9rem;
     background: var(--surface-2);
     color: var(--text);
     border: 1px solid var(--border);
-    border-radius: var(--radius);
+    border-radius: var(--radius-control);
     font: inherit;
-    line-height: 1.5;
+    line-height: 1.55;
+    transition: border-color 0.16s ease, box-shadow 0.16s ease, background-color 0.16s ease;
+  }
+
+  textarea:hover,
+  input[type="text"]:hover,
+  select:hover {
+    border-color: var(--border-strong);
   }
 
   textarea {
-    resize: vertical;
+    resize: none;
+    overflow-y: hidden;
+  }
+
+  select {
+    cursor: pointer;
   }
 
   #input-text {
@@ -176,9 +202,12 @@
   }
 
   .output {
-    min-height: 10rem;
+    min-height: 5.5rem;
+    background: #f7f9f8;
     font-family: var(--mono);
-    font-size: 0.92rem;
+    font-size: 0.9rem;
+    line-height: 1.6;
+    transition: opacity 0.2s ease, border-color 0.16s ease, box-shadow 0.16s ease;
   }
 
   textarea::placeholder,
@@ -188,12 +217,12 @@
   }
 
   textarea:focus-visible,
-  input:focus-visible,
-  select:focus-visible,
-  .button:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 2px;
+  input[type="text"]:focus-visible,
+  select:focus-visible {
+    outline: none;
     border-color: var(--accent);
+    box-shadow: 0 0 0 4px var(--accent-ring);
+    background: var(--surface);
   }
 
   .helper {
@@ -202,65 +231,67 @@
     color: var(--muted);
   }
 
-  .controls {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 0.85rem;
-  }
-
   .error {
-    margin: 0 0 0.9rem;
-    padding: 0.65rem 0.8rem;
+    margin: 0 0 1rem;
+    padding: 0.7rem 0.9rem;
     border: 1px solid var(--danger-border);
-    border-radius: var(--radius);
+    border-radius: var(--radius-control);
     background: var(--danger-bg);
     color: var(--danger);
-    font-size: 0.9rem;
+    font-size: 0.88rem;
   }
 
   .warning {
-    margin: 0 0 0.9rem;
-    padding: 0.65rem 0.8rem;
+    margin: 0 0 1rem;
+    padding: 0.7rem 0.9rem;
     border: 1px solid var(--warning-border);
-    border-radius: var(--radius);
+    border-radius: var(--radius-control);
     background: var(--warning-bg);
     color: var(--warning);
-    font-size: 0.88rem;
+    font-size: 0.86rem;
   }
 
   .actions {
     display: flex;
     align-items: center;
-    gap: 0.85rem;
+    flex-wrap: wrap;
+    gap: 0.9rem;
   }
 
   .button {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    min-height: 2.6rem;
-    padding: 0.55rem 1.1rem;
-    border-radius: var(--radius);
+    min-height: 2.75rem;
+    padding: 0.6rem 1.3rem;
+    border-radius: var(--radius-pill);
     border: 1px solid transparent;
     font: inherit;
-    font-weight: 650;
+    font-weight: 600;
+    letter-spacing: -0.005em;
     white-space: nowrap;
     cursor: pointer;
-    transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
+    transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease, transform 0.1s ease, box-shadow 0.16s ease;
+  }
+
+  .button:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
   }
 
   .button:active:not(:disabled) {
-    transform: translateY(1px);
+    transform: translateY(1px) scale(0.985);
   }
 
   .button:disabled {
-    opacity: 0.6;
+    opacity: 0.58;
     cursor: not-allowed;
   }
 
   .primary {
     background: var(--accent);
     color: var(--accent-text);
+    box-shadow: var(--shadow-primary);
   }
 
   .primary:hover:not(:disabled) {
@@ -268,88 +299,116 @@
   }
 
   .secondary {
-    background: var(--surface-2);
+    min-height: 2.35rem;
+    padding: 0.4rem 1rem;
+    font-size: 0.84rem;
+    background: var(--surface);
     color: var(--text);
     border-color: var(--border);
-    padding: 0.4rem 0.85rem;
-    min-height: 2.25rem;
-    font-size: 0.85rem;
   }
 
   .secondary:hover:not(:disabled) {
     border-color: var(--accent);
+    color: var(--accent);
+    background: var(--accent-soft);
   }
 
   .status {
+    min-height: 1.2em;
     color: var(--muted);
     font-size: 0.85rem;
   }
 
   .result-panel[aria-busy="true"] .output {
-    opacity: 0.65;
+    opacity: 0.5;
   }
 
-  .detections {
-    margin-top: 1.35rem;
-    padding-top: 1.1rem;
-    border-top: 1px solid var(--border);
+  .result-panel {
+    scroll-margin-top: 1rem;
+    animation: rise-in 0.45s cubic-bezier(0.16, 1, 0.3, 1) both;
   }
 
   .count {
-    color: var(--muted);
-    font-size: 0.8rem;
     font-family: var(--mono);
+    font-size: 0.75rem;
+    letter-spacing: 0.01em;
+    color: var(--muted);
   }
 
   .empty {
     margin: 0;
+    padding: 1.5rem 1rem;
+    border: 1px dashed var(--border-strong);
+    border-radius: var(--radius-control);
+    background: var(--surface-2);
     color: var(--muted);
-    font-size: 0.9rem;
+    font-size: 0.88rem;
+    text-align: center;
   }
 
   .detection-list {
     list-style: none;
     margin: 0;
-    padding: 0;
+    padding: 0 2px 0 0;
     display: grid;
     gap: 0.55rem;
-    max-height: 18rem;
+    max-height: calc(100dvh - 11rem);
     overflow-y: auto;
+  }
+
+  .detection-list::-webkit-scrollbar {
+    width: 8px;
+  }
+
+  .detection-list::-webkit-scrollbar-thumb {
+    background: var(--border-strong);
+    border-radius: var(--radius-pill);
   }
 
   .detection-list li {
     display: grid;
-    gap: 0.3rem;
-    padding: 0.65rem 0.75rem;
+    gap: 0.4rem;
+    padding: 0.75rem 0.85rem;
     background: var(--surface-2);
     border: 1px solid var(--border);
-    border-radius: var(--radius);
+    border-radius: var(--radius-control);
+    animation: row-in 0.28s cubic-bezier(0.16, 1, 0.3, 1) both;
+    transition: border-color 0.16s ease, background-color 0.16s ease;
+  }
+
+  .detection-list li:hover {
+    border-color: var(--border-strong);
+    background: var(--surface);
   }
 
   .detection-top {
     display: flex;
-    align-items: baseline;
+    align-items: center;
     justify-content: space-between;
     gap: 0.75rem;
   }
 
   .entity-type {
-    font-family: var(--mono);
-    font-size: 0.75rem;
-    font-weight: 700;
-    letter-spacing: 0.04em;
+    padding: 0.16rem 0.5rem;
+    border-radius: var(--radius-pill);
+    background: var(--accent-soft);
     color: var(--accent);
+    font-family: var(--mono);
+    font-size: 0.7rem;
+    font-weight: 700;
+    letter-spacing: 0.06em;
   }
 
   .score {
     font-family: var(--mono);
-    font-size: 0.78rem;
+    font-size: 0.75rem;
     color: var(--muted);
   }
 
   .detection-value {
     font-family: var(--mono);
-    font-size: 0.9rem;
+    font-size: 0.88rem;
+    line-height: 1.5;
     overflow-wrap: anywhere;
   }
 
@@ -365,43 +424,93 @@
     border: 0;
   }
 
-  @media (max-width: 860px) {
+  @keyframes rise-in {
+    from {
+      opacity: 0;
+      transform: translateY(10px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+
+  @keyframes row-in {
+    from {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+
+  .masthead {
+    animation: rise-in 0.55s cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+
+  .workspace {
+    animation: rise-in 0.6s cubic-bezier(0.16, 1, 0.3, 1) 0.08s both;
+  }
+
+  @media (max-width: 980px) {
     .workspace {
       grid-template-columns: minmax(0, 1fr);
+    }
+
+    .detections-panel {
+      position: static;
+    }
+
+    .detection-list {
+      max-height: none;
     }
   }
 
   @media (max-width: 520px) {
     .page {
-      padding: 2rem 0.9rem 3rem;
+      padding: 1.75rem 1rem 3rem;
     }
 
     .panel {
-      padding: 1rem;
+      padding: 1.1rem;
+      border-radius: 16px;
     }
 
     .controls {
       grid-template-columns: minmax(0, 1fr);
     }
+
+    h1 {
+      font-size: clamp(1.9rem, 9vw, 2.5rem);
+    }
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .button {
-      transition: none;
+    *,
+    *::before,
+    *::after {
+      animation: none !important;
+      transition-duration: 0.01ms !important;
+    }
+
+    .button:active:not(:disabled) {
+      transform: none;
     }
   }
 </style>
 </head>
 <body>
 <main class="page">
-  <header class="masthead">
-    <p class="wordmark">khmer-pii</p>
-    <h1>Redact Khmer PII locally</h1>
-    <p class="lede">Paste text to find and replace phone numbers, IDs, bank accounts, passports, addresses, and Khmer-script names. Requests stay on 127.0.0.1 and are not logged or stored.</p>
-  </header>
+  <section class="masthead">
+    <h1>Redact Khmer PII <span class="hl">locally</span></h1>
+    <p class="lede">Find and replace phone numbers, IDs, bank accounts, passports, addresses, and Khmer names. Stays on 127.0.0.1, no logs, no storage.</p>
+  </section>
 
   <div class="workspace">
-    <section class="panel input-panel" aria-labelledby="input-heading">
+    <div class="stack">
+      <section class="panel input-panel" aria-labelledby="input-heading">
       <h2 id="input-heading">Text</h2>
       <form id="redact-form" novalidate>
         <div class="field">
@@ -426,15 +535,14 @@
               <option value="mask">Mask with *</option>
             </select>
           </div>
+          <div class="field" id="placeholder-field">
+            <label for="placeholder">Placeholder</label>
+            <input id="placeholder" name="placeholder" type="text" placeholder="[PII]" autocomplete="off">
+            <p class="helper">Leave blank to use &lt;ENTITY_TYPE&gt;.</p>
+          </div>
         </div>
 
-        <p id="profile-warning" class="warning" role="status" hidden>English and bilingual profiles use a blank spaCy engine in this demo. Latin-script person names need the optional spaCy model.</p>
-
-        <div class="field" id="placeholder-field">
-          <label for="placeholder">Placeholder</label>
-          <input id="placeholder" name="placeholder" type="text" placeholder="[PII]" autocomplete="off">
-          <p class="helper">Leave blank to use &lt;ENTITY_TYPE&gt;.</p>
-        </div>
+        <p id="profile-warning" class="warning" role="status" hidden>English and bilingual profiles run model-free in this demo. Latin-script person names need the optional spaCy model.</p>
 
         <p id="error" class="error" role="alert" hidden></p>
 
@@ -445,23 +553,24 @@
       </form>
     </section>
 
-    <section class="panel result-panel" aria-labelledby="result-heading">
+    <section class="panel result-panel" aria-labelledby="result-heading" hidden>
       <div class="panel-head">
         <h2 id="result-heading">Redacted text</h2>
         <button id="copy-button" class="button secondary" type="button" disabled>Copy</button>
       </div>
       <label class="sr-only" for="output-text">Redacted text</label>
       <textarea id="output-text" class="output" rows="6" readonly placeholder="Redacted text will appear here."></textarea>
-
-      <div class="detections">
-        <div class="panel-head">
-          <h2 id="detection-heading">Detections</h2>
-          <span id="detection-count" class="count"></span>
-        </div>
-        <p id="detection-empty" class="empty">Run a redaction to see what was detected.</p>
-        <ul id="detection-list" class="detection-list" aria-labelledby="detection-heading"></ul>
-      </div>
     </section>
+    </div>
+
+    <aside class="panel detections-panel" aria-labelledby="detection-heading">
+      <div class="panel-head">
+        <h2 id="detection-heading">Detections</h2>
+        <span id="detection-count" class="count"></span>
+      </div>
+      <p id="detection-empty" class="empty">Run a redaction to see what was detected.</p>
+      <ul id="detection-list" class="detection-list" aria-labelledby="detection-heading"></ul>
+    </aside>
   </div>
 </main>
 
@@ -485,6 +594,28 @@
   var detectionList = document.getElementById("detection-list");
   var detectionEmpty = document.getElementById("detection-empty");
   var detectionCount = document.getElementById("detection-count");
+  var prefersReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+
+  function autosize(field) {
+    field.style.height = "auto";
+    field.style.height = field.scrollHeight + 2 + "px";
+    field.style.overflowY = "hidden";
+  }
+
+  function revealResult(wasHidden) {
+    resultPanel.hidden = false;
+    autosize(outputText);
+    window.requestAnimationFrame(function () {
+      var rect = resultPanel.getBoundingClientRect();
+      var outOfView = rect.top > window.innerHeight * 0.45 || rect.top < 0;
+      if (wasHidden || outOfView) {
+        resultPanel.scrollIntoView({
+          behavior: prefersReducedMotion.matches ? "auto" : "smooth",
+          block: "start"
+        });
+      }
+    });
+  }
 
   function syncPlaceholderVisibility() {
     placeholderField.hidden = style.value !== "placeholder";
@@ -522,8 +653,9 @@
     detectionEmpty.hidden = true;
     detectionCount.textContent = items.length === 1 ? "1 item" : items.length + " items";
 
-    items.forEach(function (item) {
+    items.forEach(function (item, index) {
       var row = document.createElement("li");
+      row.style.animationDelay = Math.min(index, 8) * 35 + "ms";
       var top = document.createElement("div");
       top.className = "detection-top";
 
@@ -552,6 +684,16 @@
   syncPlaceholderVisibility();
   profile.addEventListener("change", syncProfileWarning);
   syncProfileWarning();
+  inputText.addEventListener("input", function () {
+    autosize(inputText);
+  });
+  window.addEventListener("resize", function () {
+    autosize(inputText);
+    if (!resultPanel.hidden) {
+      autosize(outputText);
+    }
+  });
+  autosize(inputText);
 
   form.addEventListener("submit", async function (event) {
     event.preventDefault();
@@ -600,10 +742,13 @@
         throw new Error("The server returned an unexpected response.");
       }
 
+      var wasHidden = resultPanel.hidden;
+      var items = Array.isArray(data.items) ? data.items : [];
       outputText.value = data.text;
       copyButton.disabled = data.text.length === 0;
-      renderDetections(Array.isArray(data.items) ? data.items : []);
-      status.textContent = "";
+      renderDetections(items);
+      revealResult(wasHidden);
+      status.textContent = "Redacted.";
     } catch (err) {
       var message = err && err.message ? err.message : "Request failed. Is the local demo server running?";
       showError(message);
@@ -630,8 +775,10 @@
           throw new Error("Copy command failed.");
         }
       }
+      copyButton.textContent = "Copied";
       status.textContent = "Copied.";
       window.setTimeout(function () {
+        copyButton.textContent = "Copy";
         if (status.textContent === "Copied.") {
           status.textContent = "";
         }
